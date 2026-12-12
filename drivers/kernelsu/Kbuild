@@ -1,0 +1,94 @@
+kernelsu-objs := core/init.o
+
+kernelsu-objs += compat/kernel_compat.o
+kernelsu-objs += feature/kernel_umount.o
+kernelsu-objs += feature/sulog.o
+kernelsu-objs += feature/sucompat.o
+kernelsu-objs += feature/shell_su_adb_only.o
+
+kernelsu-objs += hook/hook_manager.o
+kernelsu-objs += hook/lsm_hooks.o
+kernelsu-objs += hook/setuid_hook.o
+kernelsu-objs += extras.o
+
+kernelsu-objs += infra/file_wrapper.o
+kernelsu-objs += infra/event_queue.o
+kernelsu-objs += infra/seccomp_cache.o
+kernelsu-objs += infra/su_mount_ns.o
+
+ifneq ($(CONFIG_KSU_DISABLE_MANAGER),y)
+kernelsu-objs += manager/apk_sign.o
+kernelsu-objs += manager/throne_tracker.o
+kernelsu-objs += manager/pkg_observer.o
+endif
+
+kernelsu-objs += policy/allowlist.o
+kernelsu-objs += policy/app_profile.o
+kernelsu-objs += policy/feature.o
+
+kernelsu-objs += runtime/boot_event.o
+kernelsu-objs += runtime/ksud_integration.o
+
+kernelsu-objs += selinux/selinux.o
+kernelsu-objs += selinux/rules.o
+kernelsu-objs += selinux/sepolicy.o
+
+kernelsu-objs += sulog/event.o
+kernelsu-objs += sulog/fd.o
+
+kernelsu-objs += supercall/dispatch.o
+kernelsu-objs += supercall/perm.o
+kernelsu-objs += supercall/supercall.o
+
+kernelsu-objs += feature/adb_root.o
+kernelsu-objs += feature/selinux_hide.o
+
+ccflags-y += -I$(srctree)/security/selinux -I$(srctree)/security/selinux/include
+ccflags-y += -I$(obj) -I$(srctree)/$(src) -I$(srctree)/$(src)/include
+ccflags-y += -include $(srctree)/include/uapi/asm-generic/errno.h
+
+# The drivers and security trees build in parallel. Generate private copies
+# of the SELinux headers rather than depending on their build order.
+$(addprefix $(obj)/,$(kernelsu-objs)): $(obj)/flask.h
+quiet_cmd_ksu_headers = GEN     $(obj)/flask.h $(obj)/av_permissions.h
+      cmd_ksu_headers = $< $(obj)/flask.h $(obj)/av_permissions.h
+
+targets += flask.h av_permissions.h
+$(obj)/flask.h: scripts/selinux/genheaders/genheaders FORCE
+	$(call if_changed,ksu_headers)
+
+obj-$(CONFIG_KSU) += kernelsu.o
+
+# KernelSU-Next/KernelSU-Next legacy 465490a26667 (UAPI 5, Manager v3.4.2)
+# Upstream version formula: 30000 + 3025 commits + 289 legacy offset.
+KSU_VERSION := 33314
+KSU_VERSION_TAG := v3.4.0-legacy-20-g465490a2
+ccflags-y += -DKSU_VERSION=$(KSU_VERSION)
+$(info -- KernelSU-Next tag: $(KSU_VERSION_TAG))
+ccflags-y += -DKSU_VERSION_TAG=\"$(KSU_VERSION_TAG)\"
+
+ifndef KSU_NEXT_MANAGER_SIZE
+KSU_NEXT_MANAGER_SIZE := 0x3e6
+endif
+
+ifndef KSU_NEXT_MANAGER_HASH
+KSU_NEXT_MANAGER_HASH := 79e590113c4c4c0c222978e413a5faa801666957b1212a328e46c00c69821bf7
+endif
+
+ifdef KSU_MANAGER_PACKAGE
+ccflags-y += -DKSU_MANAGER_PACKAGE=\"$(KSU_MANAGER_PACKAGE)\"
+$(info -- KernelSU-Next Manager package name: $(KSU_MANAGER_PACKAGE))
+endif
+
+$(info -- KernelSU-Next Manager signature size: $(KSU_NEXT_MANAGER_SIZE))
+$(info -- KernelSU-Next Manager signature hash: $(KSU_NEXT_MANAGER_HASH))
+
+# APIs available in the Surya 4.14 tree.
+ccflags-y += -DKSU_COMPAT_HAS_CURRENT_SID -DKSU_COMPAT_USE_SELINUX_STATE
+ccflags-y += -DKSU_OPTIONAL_KERNEL_READ -DKSU_OPTIONAL_KERNEL_WRITE
+
+ccflags-y += -DEXPECTED_MANAGER_SIZE=$(KSU_NEXT_MANAGER_SIZE)
+ccflags-y += -DEXPECTED_MANAGER_HASH=\"$(KSU_NEXT_MANAGER_HASH)\"
+
+ccflags-y += -Wno-strict-prototypes -Wno-int-conversion -Wno-gcc-compat -Wno-missing-prototypes
+ccflags-y += -Wno-declaration-after-statement -Wno-unused-function -Wno-unused-variable

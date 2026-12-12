@@ -1,0 +1,38 @@
+menuconfig KSU
+	bool "KernelSU Next support"
+	depends on ARM64 && SECURITY_SELINUX && SECCOMP_FILTER && INPUT=y
+	depends on EXT4_FS=y && FSNOTIFY && NAMESPACES && MULTIUSER
+	select CRYPTO_SHA256
+	help
+	  Enable Android root management through KernelSU Next. This 4.14
+	  kernel uses built-in manual hooks instead of dynamic probes.
+
+if KSU
+
+config KSU_MANUAL_HOOK
+	def_bool y
+
+config KSU_DEBUG
+	bool "KernelSU debug mode"
+	help
+	  Enable KernelSU debug mode.
+
+config KSU_DISABLE_MANAGER
+	bool "Disable KernelSU manager integration"
+	help
+	  Disable manager APK detection and manager-specific handling.
+	  Root will be used in place of manager-only functionality.
+
+config KSU_DISABLE_POLICY
+	bool "Disable KernelSU policy profiles"
+	help
+	  Disable per-app root/non-root profile customization.
+	  Escalation will always use the default full root profile, and
+	  non-root handling will follow the global umount policy only.
+
+config KSU_ALLOWLIST_WORKAROUND
+	bool "KernelSU allowlist workaround"
+	help
+	  Enable workaround for broken allowlist save
+
+endif
