@@ -881,8 +881,7 @@ static int pd_select_pdo(struct usbpd *pd, int pdo_pos, int uv, int ua)
 
 		/* use xiaomi pps control state machine */
 		if (pd->non_qcom_pps_ctr) {
-			usbpd_err(&pd->dev,
-				"PPS is controlled by ourself, return not support\n");
+			usbpd_dbg(&pd->dev, "PPS managed by external policy\n");
 			return -ENOTSUPP;
 		}
 

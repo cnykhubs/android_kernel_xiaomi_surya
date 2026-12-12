@@ -8354,10 +8354,9 @@ static void smblib_six_pin_batt_step_chg_work(struct work_struct *work)
 	union power_supply_propval pval = {0, };
 
 	rc = smblib_is_input_present(chg, &input_present);
-
-	pr_err("input_present: %d\n", input_present);
 	if (rc < 0)
 		return;
+	pr_debug("input_present: %d\n", input_present);
 
 	if (input_present == INPUT_NOT_PRESENT) {
 		chg->init_start_vbat_checked = false;
@@ -8429,7 +8428,7 @@ static void smblib_six_pin_batt_step_chg_work(struct work_struct *work)
 		return;
 	}
 	main_charge_type = pval.intval;
-	pr_err("main_charge_type: %d\n", main_charge_type);
+	pr_debug("main_charge_type: %d\n", main_charge_type);
 
 	/*
 	 * Add capacity compare to optimize cool charge  switch to
@@ -8466,7 +8465,7 @@ static void smblib_six_pin_batt_step_chg_work(struct work_struct *work)
 	}
 
 	ibat_ua = - pval.intval;
-	pr_err("ibat_ua: %d\n", ibat_ua);
+	pr_debug("ibat_ua: %d\n", ibat_ua);
 
 	if (main_charge_type == POWER_SUPPLY_CHARGE_TYPE_TAPER
 			&& (capacity > TAPER_BATT_CAPACITY_THR)
