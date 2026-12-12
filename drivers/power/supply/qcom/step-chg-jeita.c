@@ -758,6 +758,33 @@ static void ffc_chg_term_current_work(struct work_struct *work)
 }
  //end according to the standard provided by Xiaomi ranjie hardware in 2020.07.16
 
+static void update_ffc_term_current(struct step_chg_info *chip, int temp)
+{
+	union power_supply_propval val;
+	int rc;
+
+	rc = power_supply_get_property(chip->batt_psy,
+			POWER_SUPPLY_PROP_CHARGE_TERM_CURRENT, &val);
+	if (rc < 0) {
+		pr_err_ratelimited("Cannot read termination current: %d\n", rc);
+		return;
+	}
+
+	if (val.intval == FFC_LOW_TEMP_CHG_TERM_CURRENT &&
+	    temp > FFC_CHG_TERM_TEMP_THRESHOLD + 10)
+		val.intval = FFC_HIGH_TEMP_CHG_TERM_CURRENT;
+	else if (val.intval == FFC_HIGH_TEMP_CHG_TERM_CURRENT &&
+		 temp < FFC_CHG_TERM_TEMP_THRESHOLD - 10)
+		val.intval = FFC_LOW_TEMP_CHG_TERM_CURRENT;
+	else
+		return;
+
+	rc = power_supply_set_property(chip->batt_psy,
+			POWER_SUPPLY_PROP_CHARGE_TERM_CURRENT, &val);
+	if (rc < 0)
+		pr_err_ratelimited("Cannot set termination current: %d\n", rc);
+}
+
 #define JEITA_SUSPEND_HYST_UV		50000
 static int handle_jeita(struct step_chg_info *chip)
 {
@@ -766,7 +793,7 @@ static int handle_jeita(struct step_chg_info *chip)
 	u64 elapsed_us;
 	int temp, pd_authen_result = 0, usb_charger_type = 0, hvdcp3_charger_type = 0;
 	static bool fast_mode_dis;
-	int chg_term_current = 0, batt_soc = 0, batt_temp = 0;
+	int batt_soc = 0, batt_temp = 0;
 
 	rc = power_supply_get_property(chip->batt_psy,
 		POWER_SUPPLY_PROP_SW_JEITA_ENABLED, &pval);
@@ -841,32 +868,13 @@ static int handle_jeita(struct step_chg_info *chip)
 	batt_soc = pval.intval;
 	rc = power_supply_get_property(chip->bms_psy,
 			POWER_SUPPLY_PROP_FASTCHARGE_MODE, &pval);
-	pr_err("%s:fastcharge_mode=%d\n", __func__, pval.intval);
 	if (rc < 0) {
 		pr_err("Couldn't read fastcharge mode fail rc=%d\n", rc);
 		return rc;
 	}
-	if (pval.intval) {
-		if (batt_soc < 95) {
-		rc = power_supply_get_property(chip->batt_psy,
-				POWER_SUPPLY_PROP_CHARGE_TERM_CURRENT, &pval);
-		chg_term_current = pval.intval;
-		if ((chg_term_current == FFC_LOW_TEMP_CHG_TERM_CURRENT)
-			&& (batt_temp > FFC_CHG_TERM_TEMP_THRESHOLD + 10)) {
-				chg_term_current = FFC_HIGH_TEMP_CHG_TERM_CURRENT;
-				pval.intval = chg_term_current;
-				rc = power_supply_set_property(chip->batt_psy,
-					POWER_SUPPLY_PROP_CHARGE_TERM_CURRENT, &pval);
-		} else if ((chg_term_current == FFC_HIGH_TEMP_CHG_TERM_CURRENT)
-			&& (batt_temp < FFC_CHG_TERM_TEMP_THRESHOLD - 10)) {
-				chg_term_current = FFC_LOW_TEMP_CHG_TERM_CURRENT;
-				pval.intval = chg_term_current;
-				rc = power_supply_set_property(chip->batt_psy,
-						POWER_SUPPLY_PROP_CHARGE_TERM_CURRENT, &pval);
-		}
-		pr_info("batt_temp = %d, ffc_chg_term_current=%d\n", batt_temp, chg_term_current);
-		}
-	}
+	pr_debug("fastcharge_mode=%d\n", pval.intval);
+	if (pval.intval && batt_soc < 95)
+		update_ffc_term_current(chip, batt_temp);
 
 	chip->fv_votable = find_votable("FV");
 	if (!chip->fv_votable)
@@ -878,7 +886,7 @@ static int handle_jeita(struct step_chg_info *chip)
 	if (!chip->usb_icl_votable)
 		goto set_jeita_fv;
 
-	pr_err("%s = %d FCC = %duA FV = %duV\n",
+	pr_debug("%s = %d FCC = %duA FV = %duV\n",
 		chip->jeita_fcc_config->param.prop_name, batt_temp, fcc_ua, fv_uv);
 
 	/* set and clear fast charge mode when soft jeita trigger and clear */
@@ -886,7 +894,8 @@ static int handle_jeita(struct step_chg_info *chip)
 			POWER_SUPPLY_PROP_PD_AUTHENTICATION, &pval);
 	if (rc < 0)
 		pr_err("Get fastcharge mode status failed, rc=%d\n", rc);
-	pd_authen_result = pval.intval;
+	else
+		pd_authen_result = pval.intval;
 
 	rc = power_supply_get_property(chip->usb_psy,
 			POWER_SUPPLY_PROP_REAL_TYPE, &pval);
@@ -939,7 +948,9 @@ static int handle_jeita(struct step_chg_info *chip)
 	 */
 	rc = power_supply_get_property(chip->batt_psy,
 				POWER_SUPPLY_PROP_VOLTAGE_MAX, &pval);
-	if (rc || (pval.intval == fv_uv)) {
+	if (rc < 0)
+		goto set_jeita_fv;
+	if (pval.intval == fv_uv) {
 		vote(chip->usb_icl_votable, JEITA_VOTER, false, 0);
 		goto set_jeita_fv;
 	}
@@ -951,7 +962,10 @@ static int handle_jeita(struct step_chg_info *chip)
 	if (chip->jeita_arb_en && fv_uv > 0) {
 		rc = power_supply_get_property(chip->batt_psy,
 				POWER_SUPPLY_PROP_VOLTAGE_NOW, &pval);
-		if (!rc && (pval.intval > fv_uv))
+		if (rc < 0)
+			goto set_jeita_fv;
+
+		if (pval.intval > fv_uv)
 			vote(chip->usb_icl_votable, JEITA_VOTER, true, 0);
 		else if (pval.intval < (fv_uv - JEITA_SUSPEND_HYST_UV))
 			vote(chip->usb_icl_votable, JEITA_VOTER, false, 0);
