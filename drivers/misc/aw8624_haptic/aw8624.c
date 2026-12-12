@@ -256,14 +256,16 @@ static int aw8624_i2c_write_bits(struct aw8624 *aw8624,
 				 unsigned char reg_addr, unsigned int mask,
 				 unsigned char reg_data)
 {
-	unsigned char reg_val = 0;
+	unsigned char reg_val;
+	int ret;
 
-	aw8624_i2c_read(aw8624, reg_addr, &reg_val);
+	ret = aw8624_i2c_read(aw8624, reg_addr, &reg_val);
+	if (ret < 0)
+		return ret;
+
 	reg_val &= mask;
 	reg_val |= reg_data;
-	aw8624_i2c_write(aw8624, reg_addr, reg_val);
-
-	return 0;
+	return aw8624_i2c_write(aw8624, reg_addr, reg_val);
 }
 
 static int aw8624_i2c_writes(struct aw8624 *aw8624,
@@ -595,8 +597,6 @@ aw8624_haptic_play_mode(struct aw8624 *aw8624, unsigned char play_mode)
 
 static int aw8624_haptic_play_go(struct aw8624 *aw8624, bool flag)
 {
-	pr_info("%s enter\n", __func__);
-
 	if (flag == true) {
 		aw8624_i2c_write_bits(aw8624, AW8624_REG_GO,
 				      AW8624_BIT_GO_MASK, AW8624_BIT_GO_ENABLE);
@@ -635,7 +635,6 @@ static int aw8624_haptic_stop(struct aw8624 *aw8624)
 	unsigned int cnt = 60;
 	unsigned int go_disable_times = 0;
 
-        pr_info("%s enter\n", __func__);
 	while(cnt--){
 		aw8624_i2c_read(aw8624, AW8624_REG_GLB_STATE, &reg_val);
 		if (reg_val == 0){//standby
@@ -643,14 +642,14 @@ static int aw8624_haptic_stop(struct aw8624 *aw8624)
 			return 0;
 		} else if (reg_val <=3){//bringup
 			usleep_range(2000,2500);
-			pr_info("%s bringup,reg glb_state=0x%02x\n",__func__, reg_val);
+			pr_debug("%s bringup, state=0x%02x\n", __func__, reg_val);
 		} else {//playing
 			if (go_disable_times == 0){//go->0 just set one time
 				aw8624_haptic_play_go(aw8624, false);
 				go_disable_times = 1;
 			}
 			usleep_range(2000,2500);
-			pr_info("%s playing,reg glb_state=0x%02x\n",__func__, reg_val);
+			pr_debug("%s playing, state=0x%02x\n", __func__, reg_val);
 		}
 	}
 
@@ -993,7 +992,7 @@ static int aw8624_haptic_ram_vbat_comp(struct aw8624 *aw8624, bool flag)
 			temp_gain =
 			    aw8624->gain * AW8624_VBAT_REFER / aw8624->vbat;
 			//Daniel 20200624 modify start
-			pr_info("%s base_gain=%d, cal_gain=%d, adc_vat=%d\n",
+			pr_debug("%s base_gain=%d, cal_gain=%d, adc_vat=%d\n",
 					__func__, aw8624->gain, temp_gain, aw8624->vbat);
 			//Daniel 20200624 modify end
 			if (temp_gain >
@@ -1117,7 +1116,6 @@ static int aw8624_haptic_rtp_init(struct aw8624 *aw8624)
 
 static int16_t aw8624_haptic_effect_strength(struct aw8624 *aw8624)
 {
-	pr_info("%s enter\n", __func__);
 	VIB_DEBUG("aw8624->play.vmax_mv =0x%x", aw8624->play.vmax_mv);
 	switch (aw8624->play.vmax_mv) {
 	case AW8624_LIGHT_MAGNITUDE:
@@ -1140,8 +1138,6 @@ static int16_t aw8624_haptic_effect_strength(struct aw8624 *aw8624)
 static int aw8624_haptic_play_effect_seq(struct aw8624 *aw8624,
 					 unsigned char flag)
 {
-	pr_info("%s enter  \n", __func__);
-
 	if (aw8624->effect_id > aw8624->info.effect_id_boundary)
 		return 0;
 	VIB_DEBUG("effect_id =%d activate_mode =%d", aw8624->effect_id,
@@ -2270,7 +2266,7 @@ static int aw8624_vibrator_init(struct aw8624 *aw8624)
 static void aw8624_interrupt_clear(struct aw8624 *aw8624)
 {
 	unsigned char reg_val = 0;
-	pr_info("%s enter\n", __func__);
+
 	aw8624_i2c_read(aw8624, AW8624_REG_SYSINT, &reg_val);
 	pr_debug("%s: reg SYSINT=0x%x\n", __func__, reg_val);
 }
@@ -2864,7 +2860,6 @@ static int aw8624_haptics_erase(struct input_dev *dev, int effect_id)
 	if (aw8624->osc_cali_run != 0)
 		return 0;
 
-	pr_info("%s enter\n", __func__);
 	aw8624->effect_type = 0;
 	aw8624->duration = 0;
 	return rc;
