@@ -32,7 +32,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             bc bison build-essential ccache cpio device-tree-compiler flex kmod \
-            libelf-dev libssl-dev python3 xz-utils \
+            libelf-dev libssl-dev python3 unzip xz-utils zip \
             binutils-aarch64-linux-gnu binutils-arm-linux-gnueabi
 
       - name: Reuse compiled kernel objects
@@ -118,5 +118,43 @@ jobs:
         with:
           name: surya-KernelSU-Next-${{ env.CLANG_REV }}-${{ github.sha }}
           path: artifacts/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Fetch pinned AnyKernel3 installer
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: osm0sis/AnyKernel3
+          ref: 41f04bdb4ee30a44e429c2c1131d5e8bb32b15f1
+          path: out/AnyKernel3
+          persist-credentials: false
+
+      - name: Package and verify Surya flashable ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          package="Surya-KernelSU-Next-AnyKernel3-${GITHUB_SHA:0:8}.zip"
+          cp packaging/anykernel3/anykernel.sh out/AnyKernel3/
+          cp artifacts/Image.gz out/AnyKernel3/
+          cp artifacts/sdmmagpie.dtb out/AnyKernel3/dtb
+          (
+            cd out/AnyKernel3
+            sh -n anykernel.sh
+            test -s META-INF/com/google/android/update-binary
+            test -s tools/magiskboot
+            test -s dtb
+            zip -q -r "$GITHUB_WORKSPACE/$package" META-INF tools LICENSE anykernel.sh Image.gz dtb
+          )
+          unzip -tq "$package"
+          unzip -p "$package" Image.gz | cmp - artifacts/Image.gz
+          unzip -p "$package" dtb | cmp - artifacts/sdmmagpie.dtb
+          sha256sum "$package" >> "$GITHUB_STEP_SUMMARY"
+          echo "FLASH_ZIP=$package" >> "$GITHUB_ENV"
+
+      - name: Upload flashable ZIP without an outer archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ env.FLASH_ZIP }}
+          archive: false
           if-no-files-found: error
           retention-days: 14
