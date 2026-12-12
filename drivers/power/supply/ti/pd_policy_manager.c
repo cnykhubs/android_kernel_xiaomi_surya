@@ -74,8 +74,6 @@ static struct pdpm_config pm_config = {
 	.fc2_disable_sw			= true,
 };
 
-static struct usbpd_pm *__pdpm;
-
 static int fc2_taper_timer;
 static int cool_warm_overcharge_timer;
 static int ibus_lmt_change_timer;
@@ -1100,7 +1098,7 @@ static void usbpd_pm_workfunc(struct work_struct *work)
 	pr_debug("pd_bat_volt_lp_lmt=%d, vbatt_now=%d\n",
 			pm_config.bat_volt_lp_lmt, pdpm->cp.vbat_volt);
 
-	if (!usbpd_pm_sm(pdpm) && pdpm->pd_active)
+	if (!usbpd_pm_sm(pdpm) && READ_ONCE(pdpm->pd_active))
 		schedule_delayed_work(&pdpm->pm_work,
 				msecs_to_jiffies(PM_WORK_RUN_INTERVAL));
 
@@ -1134,81 +1132,65 @@ static void usbpd_pm_disconnect(struct usbpd_pm *pdpm)
 
 static void usbpd_pd_contact(struct usbpd_pm *pdpm, bool connected)
 {
-	pdpm->pd_active = connected;
-
-	pr_info("pd_active = %d\n", connected);
-
-
 	if (connected) {
+		/* A PPS notification can precede publication of the source PDOs.
+		 * Leave the next USB notification free to retry in that case.
+		 */
+		memset(pdpm->pdo, 0, sizeof(pdpm->pdo));
 		usbpd_pm_evaluate_src_caps(pdpm);
-		if (pdpm->pps_supported)
-			schedule_delayed_work(&pdpm->pm_work, 0);
-	} else {
-		usbpd_pm_disconnect(pdpm);
+		if (!pdpm->pps_supported)
+			return;
 	}
-}
 
-static void cp_psy_change_work(struct work_struct *work)
-{
-	struct usbpd_pm *pdpm = container_of(work, struct usbpd_pm,
-					cp_psy_change_work);
-#if 0
-	union power_supply_propval val = {0,};
-	bool ac_pres = pdpm->cp.vbus_pres;
-	int ret;
-
-	if (!pdpm->cp_psy)
-		return;
-
-	ret = power_supply_get_property(pdpm->cp_psy, POWER_SUPPLY_PROP_TI_VBUS_PRESENT, &val);
-	if (!ret)
-		pdpm->cp.vbus_pres = val.intval;
-
-	if (!ac_pres && pdpm->cp.vbus_pres)
+	WRITE_ONCE(pdpm->pd_active, connected);
+	pr_info("pd_active = %d\n", connected);
+	if (connected)
 		schedule_delayed_work(&pdpm->pm_work, 0);
-#endif
-	pdpm->psy_change_running = false;
+	else
+		usbpd_pm_disconnect(pdpm);
 }
 
 static void usb_psy_change_work(struct work_struct *work)
 {
 	struct usbpd_pm *pdpm = container_of(work, struct usbpd_pm,
 					usb_psy_change_work);
-	union power_supply_propval val = {0,};
-	int ret = 0;
+	union power_supply_propval val;
+	int ret;
 
 	ret = power_supply_get_property(pdpm->usb_psy,
-			POWER_SUPPLY_PROP_TYPEC_POWER_ROLE,&val);
+					POWER_SUPPLY_PROP_PD_ACTIVE, &val);
 	if (ret) {
-		pr_err("Failed to read typec power role\n");
-		goto out;
+		pr_err_ratelimited("Failed to get USB PD state: %d\n", ret);
+		return;
 	}
 
-	if (val.intval != POWER_SUPPLY_TYPEC_PR_SINK && 
-			val.intval != POWER_SUPPLY_TYPEC_PR_DUAL)
-		goto out;
+	/* A detach can change the port role before we see PD go away. */
+	if (val.intval != POWER_SUPPLY_PD_PPS_ACTIVE) {
+		if (pdpm->pd_active && !val.intval)
+			usbpd_pd_contact(pdpm, false);
+		return;
+	}
+
+	if (pdpm->pd_active)
+		return;
 
 	ret = power_supply_get_property(pdpm->usb_psy,
-			POWER_SUPPLY_PROP_PD_ACTIVE, &val);
+					POWER_SUPPLY_PROP_TYPEC_POWER_ROLE, &val);
 	if (ret) {
-		pr_err("Failed to get usb pd active state\n");
-		goto out;
+		pr_err_ratelimited("Failed to read Type-C power role: %d\n", ret);
+		return;
 	}
 
-	if (!pdpm->pd_active && (val.intval == POWER_SUPPLY_PD_PPS_ACTIVE))
+	if (val.intval == POWER_SUPPLY_TYPEC_PR_SINK ||
+	    val.intval == POWER_SUPPLY_TYPEC_PR_DUAL)
 		usbpd_pd_contact(pdpm, true);
-	else if (pdpm->pd_active && !val.intval)
-		usbpd_pd_contact(pdpm, false);
-out:
-	pdpm->psy_change_running = false;
 }
 
 static int usbpd_psy_notifier_cb(struct notifier_block *nb,
-			unsigned long event, void *data)
+				 unsigned long event, void *data)
 {
 	struct usbpd_pm *pdpm = container_of(nb, struct usbpd_pm, nb);
-	struct power_supply *psy = data;
-	unsigned long flags;
+	bool had_cp = !!pdpm->cp_psy;
 
 	if (event != PSY_EVENT_PROP_CHANGED)
 		return NOTIFY_OK;
@@ -1216,20 +1198,12 @@ static int usbpd_psy_notifier_cb(struct notifier_block *nb,
 	usbpd_check_cp_psy(pdpm);
 	usbpd_check_usb_psy(pdpm);
 
-	if (!pdpm->cp_psy || !pdpm->usb_psy)
-		return NOTIFY_OK;
-
-	if (psy == pdpm->cp_psy || psy == pdpm->usb_psy) {
-		spin_lock_irqsave(&pdpm->psy_change_lock, flags);
-		if (!pdpm->psy_change_running) {
-			pdpm->psy_change_running = true;
-			if (psy == pdpm->cp_psy)
-				schedule_work(&pdpm->cp_psy_change_work);
-			else
-				schedule_work(&pdpm->usb_psy_change_work);
-		}
-		spin_unlock_irqrestore(&pdpm->psy_change_lock, flags);
-	}
+	/* Let the workqueue coalesce USB changes, not an unrelated CP event.
+	 * Also rescan if the charge pump appeared after the PPS contract.
+	 */
+	if (pdpm->cp_psy && pdpm->usb_psy &&
+	    (data == pdpm->usb_psy || !had_cp))
+		schedule_work(&pdpm->usb_psy_change_work);
 
 	return NOTIFY_OK;
 }
@@ -1304,11 +1278,9 @@ static int usbpd_pm_probe(struct platform_device *pdev)
 
 	pr_info("%s enter\n", __func__);
 
-	pdpm = kzalloc(sizeof(struct usbpd_pm), GFP_KERNEL);
+	pdpm = devm_kzalloc(dev, sizeof(*pdpm), GFP_KERNEL);
 	if (!pdpm)
 		return -ENOMEM;
-
-	__pdpm = pdpm;
 
 	pdpm->dev = dev;
 
@@ -1320,28 +1292,32 @@ static int usbpd_pm_probe(struct platform_device *pdev)
 
 	platform_set_drvdata(pdev, pdpm);
 
-	spin_lock_init(&pdpm->psy_change_lock);
-
 	usbpd_check_cp_psy(pdpm);
 	usbpd_check_cp_sec_psy(pdpm);
 	usbpd_check_usb_psy(pdpm);
 
-	INIT_WORK(&pdpm->cp_psy_change_work, cp_psy_change_work);
 	INIT_WORK(&pdpm->usb_psy_change_work, usb_psy_change_work);
 	INIT_DELAYED_WORK(&pdpm->pm_work, usbpd_pm_workfunc);
 
 	pdpm->nb.notifier_call = usbpd_psy_notifier_cb;
-	power_supply_reg_notifier(&pdpm->nb);
+	ret = power_supply_reg_notifier(&pdpm->nb);
+	if (ret)
+		return ret;
 
-	return ret;
+	/* The cable may already be connected at late_initcall time. */
+	if (pdpm->cp_psy && pdpm->usb_psy)
+		schedule_work(&pdpm->usb_psy_change_work);
+
+	return 0;
 }
 
 static int usbpd_pm_remove(struct platform_device *pdev)
 {
-	power_supply_unreg_notifier(&__pdpm->nb);
-	cancel_delayed_work(&__pdpm->pm_work);
-	cancel_work(&__pdpm->cp_psy_change_work);
-	cancel_work(&__pdpm->usb_psy_change_work);
+	struct usbpd_pm *pdpm = platform_get_drvdata(pdev);
+
+	power_supply_unreg_notifier(&pdpm->nb);
+	cancel_work_sync(&pdpm->usb_psy_change_work);
+	cancel_delayed_work_sync(&pdpm->pm_work);
 
 	return 0;
 }
