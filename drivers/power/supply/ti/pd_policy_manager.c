@@ -46,6 +46,7 @@
 #define BUS_VOLT_LOOP_LMT		BUS_OVP_THRESHOLD
 
 #define PM_WORK_RUN_INTERVAL		100
+#define PM_THERMAL_WAIT_MS		1000
 
 enum {
 	PM_ALGO_RET_OK,
@@ -120,7 +121,7 @@ static int pd_get_batt_current_thermal_level(struct usbpd_pm *pdpm, int *level)
 	rc = power_supply_get_property(pdpm->sw_psy,
 				POWER_SUPPLY_PROP_CHARGE_CONTROL_LIMIT, &pval);
 	if (rc < 0) {
-		pr_info("Couldn't get fastcharge mode:%d\n", rc);
+		pr_err_ratelimited("Cannot read thermal level: %d\n", rc);
 		return rc;
 	}
 
@@ -274,7 +275,7 @@ static int usbpd_get_effective_fcc_val(struct usbpd_pm *pdpm)
 
 	effective_fcc_val = get_effective_result(pdpm->fcc_votable);
 	effective_fcc_val = effective_fcc_val / 1000;
-	pr_info("effective_fcc_val: %d\n", effective_fcc_val);
+	pr_debug("effective_fcc_val: %d\n", effective_fcc_val);
 	return effective_fcc_val;
 }
 
@@ -837,33 +838,25 @@ static void usbpd_pm_move_state(struct usbpd_pm *pdpm, enum pm_state state)
 	pdpm->state = state;
 }
 
-static int usbpd_pm_sm(struct usbpd_pm *pdpm)
+static unsigned int usbpd_pm_sm(struct usbpd_pm *pdpm)
 {
 	int ret;
-	//int rc = 0;
 	static int tune_vbus_retry;
 	static bool stop_sw;
 	static bool recover;
 	int effective_fcc_val = 0;
 	int thermal_level = 0;
-	static int curr_fcc_lmt, curr_ibus_lmt, retry_count;
+	static int retry_count;
 
 	switch (pdpm->state) {
 	case PD_PM_STATE_ENTRY:
 		stop_sw = false;
 		recover = false;
 
-		pd_get_batt_current_thermal_level(pdpm, &thermal_level);
+		ret = pd_get_batt_current_thermal_level(pdpm, &thermal_level);
+		if (ret < 0)
+			return PM_WORK_RUN_INTERVAL;
 		pdpm->is_temp_out_fc2_range = pd_disable_cp_by_jeita_status(pdpm);
-		pr_info("is_temp_out_fc2_range:%d\n", pdpm->is_temp_out_fc2_range);
-
-		effective_fcc_val = usbpd_get_effective_fcc_val(pdpm);
-
-		if (effective_fcc_val > 0) {
-			curr_fcc_lmt = min(pm_config.bat_curr_lp_lmt, effective_fcc_val);
-			curr_ibus_lmt = curr_fcc_lmt >> 1;
-			pr_info("curr_ibus_lmt:%d\n", curr_ibus_lmt);
-		}
 
 		if (pdpm->cp.vbat_volt < pm_config.min_vbat_for_cp) {
 			if (pdpm->apdo_max_curr >= 2300)
@@ -883,14 +876,17 @@ static int usbpd_pm_sm(struct usbpd_pm *pdpm)
 				recover = true;
 		} else if (thermal_level >= MAX_THERMAL_LEVEL
 				|| pdpm->is_temp_out_fc2_range) {
-			if (pdpm->apdo_max_curr >= 2300)
-				/* select 6V,2.3A*/
-				usbpd_select_pdo(pdpm->pd, pdpm->apdo_selected_pdo,
-					6000000, 2300000);
-			else
-				usbpd_select_pdo(pdpm->pd, pdpm->apdo_selected_pdo,
-					6000000, pdpm->apdo_max_curr * 1000);
-			pr_info("thermal too high or batt temp is out of fc2 range, waiting...\n");
+			/* Refresh the waiting contract without renegotiating at
+			 * the rate used for active charge-pump regulation.
+			 */
+			ret = usbpd_select_pdo(pdpm->pd, pdpm->apdo_selected_pdo,
+					       6000000, min(pdpm->apdo_max_curr, 2300) * 1000);
+			effective_fcc_val = usbpd_get_effective_fcc_val(pdpm);
+			pr_info_ratelimited("FC2 wait: level=%d temp_block=%d FCC=%d mA voter=%s pps_rc=%d\n",
+				thermal_level, pdpm->is_temp_out_fc2_range,
+				effective_fcc_val, get_effective_client(pdpm->fcc_votable), ret);
+			if (!ret)
+				return PM_THERMAL_WAIT_MS;
 		} else {
 			pr_info("batt_volt-%d is ok, start flash charging\n",
 					pdpm->cp.vbat_volt);
@@ -1082,13 +1078,14 @@ static int usbpd_pm_sm(struct usbpd_pm *pdpm)
 		break;
 	}
 
-	return false; //return rc
+	return PM_WORK_RUN_INTERVAL;
 }
 
 static void usbpd_pm_workfunc(struct work_struct *work)
 {
 	struct usbpd_pm *pdpm = container_of(work, struct usbpd_pm,
 					pm_work.work);
+	unsigned int delay_ms;
 
 	usbpd_pm_update_sw_status(pdpm);
 	usbpd_pm_update_cp_status(pdpm);
@@ -1098,9 +1095,9 @@ static void usbpd_pm_workfunc(struct work_struct *work)
 	pr_debug("pd_bat_volt_lp_lmt=%d, vbatt_now=%d\n",
 			pm_config.bat_volt_lp_lmt, pdpm->cp.vbat_volt);
 
-	if (!usbpd_pm_sm(pdpm) && READ_ONCE(pdpm->pd_active))
-		schedule_delayed_work(&pdpm->pm_work,
-				msecs_to_jiffies(PM_WORK_RUN_INTERVAL));
+	delay_ms = usbpd_pm_sm(pdpm);
+	if (READ_ONCE(pdpm->pd_active))
+		schedule_delayed_work(&pdpm->pm_work, msecs_to_jiffies(delay_ms));
 
 }
 
