@@ -1577,16 +1577,20 @@ static int wcd_mbhc_set_keycode(struct wcd_mbhc *mbhc)
 static int wcd_mbhc_non_usb_c_event_changed(struct notifier_block *nb,
 					unsigned long evt, void *ptr)
 {
-	int ret;
+	struct power_supply *psy = ptr;
 	union power_supply_propval mode;
 	struct wcd_mbhc *mbhc = container_of(nb, struct wcd_mbhc, fsa_nb);
 
-	ret = power_supply_get_property(ptr,
-			POWER_SUPPLY_PROP_TYPEC_MODE, &mode);
+	if (evt != PSY_EVENT_PROP_CHANGED || !psy ||
+	    strcmp(psy->desc->name, "usb"))
+		return NOTIFY_DONE;
+
+	if (power_supply_get_property(psy, POWER_SUPPLY_PROP_TYPEC_MODE, &mode))
+		return NOTIFY_DONE;
 
 	switch (mode.intval) {
 	case POWER_SUPPLY_TYPEC_SINK_AUDIO_ADAPTER:
-		dev_err(mbhc->codec->component.dev, "%s: report Type-C usb headphone\n", __func__);
+		dev_dbg(mbhc->codec->component.dev, "%s: report Type-C usb headphone\n", __func__);
 		if (mbhc->usbc_mode == mode.intval)
 			break; /* filter notifications received before */
 		wcd_mbhc_jack_report(mbhc, &mbhc->usb_3_5_jack,
@@ -1609,7 +1613,7 @@ static int wcd_mbhc_non_usb_c_event_changed(struct notifier_block *nb,
 		break;
 	}
 
-	return ret;
+	return NOTIFY_OK;
 }
 
 static int wcd_mbhc_usbc_ana_event_handler(struct notifier_block *nb,
