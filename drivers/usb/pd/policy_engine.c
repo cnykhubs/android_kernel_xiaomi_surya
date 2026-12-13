@@ -971,40 +971,29 @@ static int pd_select_pdo_for_bq(struct usbpd *pd, int pdo_pos, int uv, int ua)
 		pd->rdo = PD_RDO_FIXED(pdo_pos, 0, mismatch, 1, 1, curr / 10,
 				max_current / 10);
 	} else if (type == PD_SRC_PDO_TYPE_AUGMENTED) {
-		if ((uv / 100000) > PD_APDO_MAX_VOLT(pdo) ||
-			(uv / 100000) < PD_APDO_MIN_VOLT(pdo) ||
-			(ua / 50000) > PD_APDO_MAX_CURR(pdo) || (ua < 0)) {
-			usbpd_err(&pd->dev, "uv (%d) and ua (%d) out of range of APDO\n",
-					uv, ua);
-			return -EINVAL;
-		}
-
-		/* if limit_pd_vbus is enabled, pd request uv will less than pd vbus max */
-		if (pd->limit_curr && ua > pd->pd_max_curr_limit) {
-			ua = pd->pd_max_curr_limit;
-		}
-		if ((pd->pps_weak_limit) && (ua > USBPD_WAKK_PPS_CURR_LIMIT)) {
-			ua = USBPD_WAKK_PPS_CURR_LIMIT;
-		}
-
-		curr = ua / 1000;
-
-                /* if limit_pd_vbus is enabled, pd request uv will less than pd vbus max */
-                if (pd->limit_pd_unverified_pps_vbus
-		&& uv > pd->pd_unverified_pps_max_vbus_limit && !pd->verifed)
-                        uv = pd->pd_unverified_pps_max_vbus_limit;
-
-		/*
-		 * workaround for Zimi and similar non-compliant QC4+/PPS chargers:
-		 * if PPS power limit bit is set and QC4+ not compliant PPS chargers,
-		 * hvdcp_opti will set 0mA for these PPS chargers, we treat them as
-		 * maxium 2A PPS chargers to avoid not charging issue.
+		/* Revalidate the live PPS object under swap_lock. The source
+		 * may have replaced it since the pump selected its position.
 		 */
-		if (curr == 0) {
-			ua = MAX_NON_COMPLIANT_PPS_UA;
-			curr = ua / 1000;
-		}
+		if (PD_APDO_PPS(pdo) || uv <= 0 || ua < 50000 ||
+		    uv < PD_APDO_MIN_VOLT(pdo) * 100000 ||
+		    uv > PD_APDO_MAX_VOLT(pdo) * 100000 ||
+		    ua > PD_APDO_MAX_CURR(pdo) * 50000)
+			return -ERANGE;
 
+		if (pd->limit_curr)
+			ua = min_t(int, ua, pd->pd_max_curr_limit);
+		if (pd->pps_weak_limit)
+			ua = min_t(int, ua, USBPD_WAKK_PPS_CURR_LIMIT);
+		if (pd->limit_pd_unverified_pps_vbus && !pd->verifed &&
+		    uv > pd->pd_unverified_pps_max_vbus_limit)
+			return -ERANGE;
+		if (ua < 50000)
+			return -ERANGE;
+
+		/* Keep the tracked contract identical to the encoded RDO. */
+		uv = uv / 20000 * 20000;
+		ua = ua / 50000 * 50000;
+		curr = ua / 1000;
 		pd->requested_voltage = uv;
 		pd->rdo = PD_RDO_AUGMENTED(pdo_pos, mismatch, 1, 1,
 				uv / 20000, ua / 50000);
