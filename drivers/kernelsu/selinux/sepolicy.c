@@ -1134,6 +1134,11 @@ bool ksu_exists(struct policydb *db, const char *type)
     return symtab_search(&db->p_types, type) != NULL;
 }
 
+bool ksu_class_exists(struct policydb *db, const char *name)
+{
+    return symtab_search(&db->p_classes, name) != NULL;
+}
+
 // Access vector rules
 bool ksu_allow(struct policydb *db, const char *src, const char *tgt,
                const char *cls, const char *perm)
