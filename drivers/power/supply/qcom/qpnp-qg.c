@@ -2957,7 +2957,7 @@ static void profile_load_work(struct work_struct *work)
 		if (rc < 0) {
 			pr_err("Error in restoring cycle_count, rc=%d\n", rc);
 		}
-		schedule_delayed_work(&chip->ttf->ttf_work, 10000);
+		schedule_delayed_work(&chip->ttf->ttf_work, msecs_to_jiffies(10000));
 
 		qg_determine_pon_soc(chip);
 		qg_post_init(chip);
@@ -3334,29 +3334,36 @@ static int get_batt_id_ohm(struct qpnp_qg *chip, u32 *batt_id_ohm)
 
 static const char *qg_read_pack_profile(struct qpnp_qg *chip)
 {
-	union power_supply_propval val;
+	union power_supply_propval val = { 0 };
+	const char *reason = "verifier unavailable";
 	int rc;
 
 	if (!chip->max_verify_psy)
 		chip->max_verify_psy = power_supply_get_by_name("batt_verify");
 	if (!chip->max_verify_psy)
-		return NULL;
+		goto unknown;
 
 	rc = power_supply_get_property(chip->max_verify_psy,
 				       POWER_SUPPLY_PROP_CHIP_OK, &val);
+	reason = rc ? "ROM read failed" : "unrecognized verifier";
 	if (rc || !val.intval)
-		return NULL;
+		goto unknown;
 
 	rc = power_supply_get_property(chip->max_verify_psy,
 				       POWER_SUPPLY_PROP_PAGE0_DATA, &val);
+	reason = rc ? "page read failed" : "unknown pack vendor";
 	if (rc || (val.arrayval[0] != 'A' && val.arrayval[0] != 'N'))
-		return NULL;
+		goto unknown;
 
 	if (val.arrayval[3] == '5' && val.arrayval[4] == '7')
 		return QG_PROFILE_5160;
 	if (val.arrayval[3] == '6' && val.arrayval[4] == '1')
 		return QG_PROFILE_6000;
 
+	reason = "unknown pack model";
+unknown:
+	if (chip->profile_retries == BATT_PROFILE_RETRY_COUNT_MAX - 1)
+		pr_warn("Battery identification: %s\n", reason);
 	return NULL;
 }
 #endif
@@ -5089,12 +5096,6 @@ static int qpnp_qg_probe(struct platform_device *pdev)
 		pr_err("Failed to setup battery, rc=%d\n", rc);
 		return rc;
 	}
-#ifdef CONFIG_BATT_VERIFY_BY_DS28E16
-	if (chip->profile_judge_done == false) {
-		schedule_delayed_work(&chip->profile_load_work,
-					msecs_to_jiffies(0));
-	}
-#endif
 
 	rc = qg_register_device(chip);
 	if (rc < 0) {
@@ -5200,6 +5201,12 @@ static int qpnp_qg_probe(struct platform_device *pdev)
 	pr_info("QG initialized! battery_profile=%s SOC=%d QG_subtype=%d\n",
 			qg_get_battery_type(chip), soc, chip->qg_subtype);
 
+#ifdef CONFIG_BATT_VERIFY_BY_DS28E16
+	/* A retry can reinitialize SOC and TTF, so finish probe first. */
+	if (!chip->profile_judge_done)
+		schedule_delayed_work(&chip->profile_load_work,
+				      msecs_to_jiffies(profile_load_period_ms));
+#endif
 	return rc;
 
 fail_votable:
@@ -5215,6 +5222,9 @@ static int qpnp_qg_remove(struct platform_device *pdev)
 {
 	struct qpnp_qg *chip = platform_get_drvdata(pdev);
 
+#ifdef CONFIG_BATT_VERIFY_BY_DS28E16
+	cancel_delayed_work_sync(&chip->profile_load_work);
+#endif
 	qg_batterydata_exit();
 	qg_soc_exit(chip);
 
