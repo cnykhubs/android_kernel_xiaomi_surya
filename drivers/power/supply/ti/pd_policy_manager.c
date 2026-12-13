@@ -46,7 +46,7 @@
 #define BUS_VOLT_LOOP_LMT		BUS_OVP_THRESHOLD
 
 #define PM_WORK_RUN_INTERVAL		100
-#define PM_THERMAL_WAIT_MS		1000
+#define PM_IDLE_WAIT_MS		1000
 
 enum {
 	PM_ALGO_RET_OK,
@@ -838,6 +838,13 @@ static void usbpd_pm_move_state(struct usbpd_pm *pdpm, enum pm_state state)
 	pdpm->state = state;
 }
 
+static int usbpd_pm_request_idle(struct usbpd_pm *pdpm)
+{
+	int ua = min(pdpm->apdo_max_curr, 2300) * 1000;
+
+	return usbpd_select_idle_pdo(pdpm->pd, pdpm->apdo_selected_pdo, ua);
+}
+
 static unsigned int usbpd_pm_sm(struct usbpd_pm *pdpm)
 {
 	int ret;
@@ -859,14 +866,9 @@ static unsigned int usbpd_pm_sm(struct usbpd_pm *pdpm)
 		pdpm->is_temp_out_fc2_range = pd_disable_cp_by_jeita_status(pdpm);
 
 		if (pdpm->cp.vbat_volt < pm_config.min_vbat_for_cp) {
-			if (pdpm->apdo_max_curr >= 2300)
-				/* select 6V,2.3A*/
-				usbpd_select_pdo(pdpm->pd, pdpm->apdo_selected_pdo,
-					6000000, 2300000);
-			else
-				usbpd_select_pdo(pdpm->pd, pdpm->apdo_selected_pdo,
-					6000000, pdpm->apdo_max_curr * 1000);
-				pr_info("batt_volt %d, waiting...\n", pdpm->cp.vbat_volt);
+			ret = usbpd_pm_request_idle(pdpm);
+			if (ret != -EBUSY)
+				return PM_IDLE_WAIT_MS;
 		} else if (pdpm->cp.vbat_volt > pm_config.bat_volt_lp_lmt - 50) {
 			pr_info("batt_volt %d is too high for cp,\
 					charging with switch charger\n",
@@ -879,14 +881,13 @@ static unsigned int usbpd_pm_sm(struct usbpd_pm *pdpm)
 			/* Refresh the waiting contract without renegotiating at
 			 * the rate used for active charge-pump regulation.
 			 */
-			ret = usbpd_select_pdo(pdpm->pd, pdpm->apdo_selected_pdo,
-					       6000000, min(pdpm->apdo_max_curr, 2300) * 1000);
+			ret = usbpd_pm_request_idle(pdpm);
 			effective_fcc_val = usbpd_get_effective_fcc_val(pdpm);
 			pr_info_ratelimited("FC2 wait: level=%d temp_block=%d FCC=%d mA voter=%s pps_rc=%d\n",
 				thermal_level, pdpm->is_temp_out_fc2_range,
 				effective_fcc_val, get_effective_client(pdpm->fcc_votable), ret);
-			if (!ret)
-				return PM_THERMAL_WAIT_MS;
+			if (ret != -EBUSY)
+				return PM_IDLE_WAIT_MS;
 		} else {
 			pr_info("batt_volt-%d is ok, start flash charging\n",
 					pdpm->cp.vbat_volt);
@@ -1035,14 +1036,10 @@ static unsigned int usbpd_pm_sm(struct usbpd_pm *pdpm)
 		break;
 
 	case PD_PM_STATE_FC2_EXIT:
-		if (pdpm->apdo_max_curr >= 2300)
-			/* select 6V,2.3A*/
-			usbpd_select_pdo(pdpm->pd, pdpm->apdo_selected_pdo,
-				6000000, 2300000);
-		else
-			usbpd_select_pdo(pdpm->pd, pdpm->apdo_selected_pdo,
-				6000000, pdpm->apdo_max_curr * 1000);
-		//usbpd_select_pdo(pdpm->pd, 1, 0, 0);
+		ret = usbpd_pm_request_idle(pdpm);
+		if (ret && ret != -EBUSY)
+			pr_warn_ratelimited("FC2 exit: idle request failed: %d\n", ret);
+
 		if (pdpm->fcc_votable)
 			vote(pdpm->fcc_votable, BQ_TAPER_FCC_VOTER,
 					false, 0);
@@ -1069,9 +1066,9 @@ static unsigned int usbpd_pm_sm(struct usbpd_pm *pdpm)
 
 		if (recover)
 			usbpd_pm_move_state(pdpm, PD_PM_STATE_ENTRY);
-		//else
-		//	rc = 1;
-		
+		else if (ret != -EBUSY && !pdpm->cp.charge_enabled &&
+			 (!pm_config.cp_sec_enable || !pdpm->cp_sec.charge_enabled))
+			return PM_IDLE_WAIT_MS;
 		break;
 	default:
 		usbpd_pm_move_state(pdpm, PD_PM_STATE_ENTRY);

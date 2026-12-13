@@ -935,6 +935,13 @@ static int pd_select_pdo_for_bq(struct usbpd *pd, int pdo_pos, int uv, int ua)
 	type = PD_SRC_PDO_TYPE(pdo);
 	if (type == PD_SRC_PDO_TYPE_FIXED) {
 		curr = max_current = PD_SRC_PDO_FIXED_MAX_CURR(pdo) * 10;
+		/* A PPS position can become a fixed PDO after a caps update. */
+		if (ua > 0) {
+			if (pdo_pos != 1 || uv != 5000000 ||
+			    PD_SRC_PDO_FIXED_VOLTAGE(pdo) != 100)
+				return -EINVAL;
+			curr = max_current = min(curr, ua / 10000 * 10);
+		}
 
 		/*
 		 * Check if the PDO has enough current, otherwise set the
@@ -5123,7 +5130,44 @@ out:
 }
 EXPORT_SYMBOL(usbpd_fetch_pdo);
 
-int usbpd_select_pdo(struct usbpd *pd, int pdo, int uv, int ua)
+/*
+ * Source capabilities may have changed since charge pump entry. Never
+ * raise the idle target to meet a new PPS minimum; use vSafe5V instead.
+ */
+static int usbpd_idle_contract(struct usbpd *pd, int pos, int *uv, int *ua)
+{
+	u32 pdo = pd->received_pdos[pos - 1];
+
+	if (pd->limit_curr)
+		*ua = min_t(int, *ua, pd->pd_max_curr_limit);
+	if (pd->pps_weak_limit)
+		*ua = min_t(int, *ua, USBPD_WAKK_PPS_CURR_LIMIT);
+	if (*ua < 50000)
+		return -EINVAL;
+
+	if ((!pd->limit_pd_unverified_pps_vbus || pd->verifed ||
+	     pd->pd_unverified_pps_max_vbus_limit >= 6000000) &&
+	    pos > 1 && PD_SRC_PDO_TYPE(pdo) == PD_SRC_PDO_TYPE_AUGMENTED &&
+	    !PD_APDO_PPS(pdo) && PD_APDO_MAX_CURR(pdo) &&
+	    PD_APDO_MIN_VOLT(pdo) <= 60 && PD_APDO_MAX_VOLT(pdo) >= 60) {
+		*uv = 6000000;
+		*ua = min_t(int, *ua, PD_APDO_MAX_CURR(pdo) * 50000);
+		return pos;
+	}
+
+	pdo = pd->received_pdos[0];
+	if (PD_SRC_PDO_TYPE(pdo) != PD_SRC_PDO_TYPE_FIXED ||
+	    PD_SRC_PDO_FIXED_VOLTAGE(pdo) != 100 ||
+	    !PD_SRC_PDO_FIXED_MAX_CURR(pdo))
+		return -ENODATA;
+
+	*uv = 5000000;
+	*ua = min_t(int, *ua, PD_SRC_PDO_FIXED_MAX_CURR(pdo) * 10000);
+	return 1;
+}
+
+static int usbpd_request_pdo(struct usbpd *pd, int pdo, int uv, int ua,
+			     bool idle)
 {
 	int ret;
 
@@ -5146,10 +5190,24 @@ int usbpd_select_pdo(struct usbpd *pd, int pdo, int uv, int ua)
 		goto out;
 	}
 
-	if (pdo < 1 || pdo > 7) {
+	if (pdo < 1 || pdo > PD_MAX_DATA_OBJ) {
 		usbpd_err(&pd->dev, "select_pdo: invalid PDO:%d\n", pdo);
 		ret = -EINVAL;
 		goto out;
+	}
+
+	if (idle) {
+		ret = usbpd_idle_contract(pd, pdo, &uv, &ua);
+		if (ret < 0)
+			goto out;
+		pdo = ret;
+		/* A fixed contract needs no PPS keepalive. */
+		if (uv == 5000000 && pd->selected_pdo == 1 &&
+		    pd->current_voltage == 5000000 &&
+		    pd->requested_current > 0 && pd->requested_current <= ua / 1000) {
+			ret = 0;
+			goto out;
+		}
 	}
 
 	ret = pd_select_pdo_for_bq(pd, pdo, uv, ua);
@@ -5179,6 +5237,17 @@ out:
 	pd->send_request = false;
 	mutex_unlock(&pd->swap_lock);
 	return ret;
+}
+
+int usbpd_select_idle_pdo(struct usbpd *pd, int pdo, int ua)
+{
+	return usbpd_request_pdo(pd, pdo, 0, ua, true);
+}
+EXPORT_SYMBOL(usbpd_select_idle_pdo);
+
+int usbpd_select_pdo(struct usbpd *pd, int pdo, int uv, int ua)
+{
+	return usbpd_request_pdo(pd, pdo, uv, ua, false);
 }
 EXPORT_SYMBOL(usbpd_select_pdo);
 static void usbpd_release(struct device *dev)
