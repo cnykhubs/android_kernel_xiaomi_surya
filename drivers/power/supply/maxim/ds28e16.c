@@ -32,7 +32,7 @@
 #include <linux/random.h>
 
 #define ds_info	pr_err
-#define ds_dbg	pr_err
+#define ds_dbg	pr_debug
 #define ds_err	pr_err
 #define ds_log	pr_err
 
@@ -120,7 +120,7 @@ short Read_RomID(unsigned char *RomID)
 	*/
 	if (flag_mi_romid == 2) {
 		memcpy(RomID, mi_romid, 8);
-		ds_log("getian---Read_RomID00\n");
+		ds_dbg("getian---Read_RomID00\n");
 		return DS_TRUE;
 	}
 
@@ -152,11 +152,11 @@ short Read_RomID(unsigned char *RomID)
 		ds_dbg("getian--mi_romid = %02x,%02x,%02x,%02x,%02x,%02x,%02x,%02x\n",
 		mi_romid[0], mi_romid[1], mi_romid[2], mi_romid[3],
 		mi_romid[4], mi_romid[5], mi_romid[6], mi_romid[7]);
-		ds_log("getian---Read_RomID22\n");
+		ds_dbg("getian---Read_RomID22\n");
 		return DS_TRUE;
 	} else {
 		ow_reset();
-		ds_log("getian---Read_RomID33\n");
+		ds_dbg("getian---Read_RomID33\n");
 		return DS_FALSE;
 	}
 }
@@ -228,7 +228,7 @@ unsigned char *read_buf, int *read_len, int write_len)
 
 	if (CRC16 != 0xB001) {
 		ow_reset();
-		ds_dbg("DS28E16_standard_cmd_flow: crc error!\n");
+		ds_err("DS28E16_standard_cmd_flow: crc error!\n");
 		return DS_FALSE;
 	}
 
@@ -243,7 +243,7 @@ unsigned char *read_buf, int *read_len, int write_len)
 
 	if (expected_read_len != *read_len) {
 		ow_reset();
-		ds_dbg("DS28E16_standard_cmd_flow: len error!\n");
+		ds_err("DS28E16_standard_cmd_flow: len error!\n");
 		return DS_FALSE;
 	}
 
@@ -258,7 +258,7 @@ unsigned char *read_buf, int *read_len, int write_len)
 
 	if (CRC16 != 0xB001) {
 		ow_reset();
-		ds_dbg("DS28E16_standard_cmd_flow: crc2 error!\n");
+		ds_err("DS28E16_standard_cmd_flow: crc2 error!\n");
 		return DS_FALSE;
 	}
 
@@ -293,7 +293,7 @@ int DS28E16_cmd_readStatus(unsigned char *data)
 	mi_status[4], mi_status[5], mi_status[6], mi_status[7]);
 	if (flag_mi_status) {
 		memcpy(data, mi_status, 8);
-		ds_log("getian---DS28E16_cmd_readStatus00\n");
+		ds_dbg("getian---DS28E16_cmd_readStatus00\n");
 		return DS_TRUE;
 	}
 
@@ -328,13 +328,13 @@ int DS28E16_cmd_readStatus(unsigned char *data)
 			ds_dbg("getian--mi_status = %02x,%02x,%02x,%02x,%02x,%02x,%02x,%02x\n",
 			mi_status[0], mi_status[1], mi_status[2], mi_status[3],
 			mi_status[4], mi_status[5], mi_status[6], mi_status[7]);
-			ds_log("getian---DS28E16_cmd_readStatus11\n");
+			ds_dbg("getian---DS28E16_cmd_readStatus11\n");
 			return DS_TRUE;
 		}
 	}
 
 	ow_reset();
-	ds_log("getian---DS28E16_cmd_readStatus22\n");
+	ds_dbg("getian---DS28E16_cmd_readStatus22\n");
 	return DS_FALSE;
 }
 
@@ -994,7 +994,7 @@ unsigned char *Challenge, unsigned char *Secret_Seeds, unsigned char *S_Secret)
 		flag_mi_auth_result = 1;
 		mi_auth_result = ERROR_UNMATCH_MAC;
 		// for debug
-		ds_dbg("hmac is not match. result=ERROR_UNMATCH_MAC\n");
+		ds_err("hmac is not match. result=ERROR_UNMATCH_MAC\n");
 		flag_mi_page1_data = 0;
 		return ERROR_UNMATCH_MAC;
 	} else {
@@ -1012,15 +1012,15 @@ static int ds28el16_Read_RomID_retry(unsigned char *RomID)
 	int i;
     static bool read_romid_ok = false;
 
-	ds_info("read rom id communication start ...\n");
+	ds_dbg("read rom id communication start ...\n");
 	if(read_romid_ok){
-			ds_log("ds28el16_Read_RomID_retry success ...\n");
+			ds_dbg("ds28el16_Read_RomID_retry success ...\n");
 			return DS_TRUE;
 	}else{
 		for (i = 0; i < GET_ROM_ID_RETRY; i++) {
 			DS28E16_cmd_romid_pre();
 			if (Read_RomID(RomID) == DS_TRUE) {
-				ds_log("ds28el16_Read_RomID_retry success %d\n", i);
+				ds_dbg("ds28el16_Read_RomID_retry success %d\n", i);
 				read_romid_ok = true;
 				return DS_TRUE;
 			}
@@ -1035,7 +1035,7 @@ static int ds28el16_get_page_status_retry(unsigned char *data)
 	int i;
 
 	for (i = 0; i < GET_BLOCK_STATUS_RETRY; i++) {
-		ds_info("read page status communication start... %d\n", i);
+		ds_dbg("read page status communication start... %d\n", i);
 
 		if (DS28E16_cmd_readStatus(data) == DS_TRUE)
 			return DS_TRUE;
@@ -1187,13 +1187,15 @@ static int verify_get_property(struct power_supply *psy, enum power_supply_prope
 			return -EAGAIN;
 		break;
 	case POWER_SUPPLY_PROP_CHIP_OK:
-		ds_log("getian---POWER_SUPPLY_PROP_CHIP_OK\n");
+		ds_dbg("getian---POWER_SUPPLY_PROP_CHIP_OK\n");
 		ret = ds28el16_Read_RomID_retry(mi_romid);
+		if (ret != DS_TRUE)
+			return -EAGAIN;
 		if ((mi_romid[0] == FAMILY_CODE) && (mi_romid[6] == CUSTOM_ID_MSB) && ((mi_romid[5] & 0xf0) == CUSTOM_ID_LSB))
 			val->intval = true;
 		else
 			val->intval = false;
-		ds_log("getian---flag_mi_romid: %d, flag_mi_status: %d\n", flag_mi_romid, flag_mi_status);
+		ds_dbg("getian---flag_mi_romid: %d, flag_mi_status: %d\n", flag_mi_romid, flag_mi_status);
 		break;
 	case POWER_SUPPLY_PROP_DS_STATUS:
 		ret = ds28el16_get_page_status_retry(buf);

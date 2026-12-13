@@ -119,6 +119,7 @@ struct qpnp_qg {
 	struct delayed_work ds_page0_work;
 	unsigned char		ds_page0[16];
 	struct delayed_work profile_load_work;
+	unsigned int		profile_retries;
 	bool				profile_judge_done;
 #endif
 	struct notifier_block	nb;

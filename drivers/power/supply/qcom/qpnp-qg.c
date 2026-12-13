@@ -2925,7 +2925,6 @@ static void ds_page0_work(struct work_struct *work)
 }
 
 static int profile_load_period_ms = 1000;
-int retry_batt_profile;
 #define BATT_PROFILE_RETRY_COUNT_MAX 5
 static void profile_load_work(struct work_struct *work)
 {
@@ -2935,7 +2934,7 @@ static void profile_load_work(struct work_struct *work)
 				profile_load_work.work);
 
 	rc = qg_setup_battery(chip);
-	if (chip->profile_judge_done) {
+	if (!rc && chip->profile_loaded && chip->profile_judge_done) {
 		qg_sanitize_sdam(chip);
 		qg_soc_init(chip);
 
@@ -2966,13 +2965,14 @@ static void profile_load_work(struct work_struct *work)
 		pr_info("profile_load_work: QG initialized! battery_profile=%s SOC=%d QG_subtype=%d\n",
 			qg_get_battery_type(chip), soc, chip->qg_subtype);
 	} else {
-		pr_err("profile_load_work is failed.\n");
-		retry_batt_profile++;
-		if (retry_batt_profile < BATT_PROFILE_RETRY_COUNT_MAX) {
-			pr_err("profile_load_work begin to restart.\n");
+		if (++chip->profile_retries < BATT_PROFILE_RETRY_COUNT_MAX)
 			schedule_delayed_work(&chip->profile_load_work,
 					msecs_to_jiffies(profile_load_period_ms));
-		}
+		else if (chip->profile_loaded)
+			pr_warn("Battery ID unrecognized; retaining fallback profile %s\n",
+				chip->bp.batt_type_str);
+		else
+			pr_err("No usable battery profile after retries\n");
 	}
 }
 #endif
@@ -3328,16 +3328,46 @@ static int get_batt_id_ohm(struct qpnp_qg *chip, u32 *batt_id_ohm)
 	return 0;
 }
 
+#ifdef CONFIG_BATT_VERIFY_BY_DS28E16
+#define QG_PROFILE_5160 "m703-pm7150b-atl-5160mah"
+#define QG_PROFILE_6000 "m703-atl-6000mah"
+
+static const char *qg_read_pack_profile(struct qpnp_qg *chip)
+{
+	union power_supply_propval val;
+	int rc;
+
+	if (!chip->max_verify_psy)
+		chip->max_verify_psy = power_supply_get_by_name("batt_verify");
+	if (!chip->max_verify_psy)
+		return NULL;
+
+	rc = power_supply_get_property(chip->max_verify_psy,
+				       POWER_SUPPLY_PROP_CHIP_OK, &val);
+	if (rc || !val.intval)
+		return NULL;
+
+	rc = power_supply_get_property(chip->max_verify_psy,
+				       POWER_SUPPLY_PROP_PAGE0_DATA, &val);
+	if (rc || (val.arrayval[0] != 'A' && val.arrayval[0] != 'N'))
+		return NULL;
+
+	if (val.arrayval[3] == '5' && val.arrayval[4] == '7')
+		return QG_PROFILE_5160;
+	if (val.arrayval[3] == '6' && val.arrayval[4] == '1')
+		return QG_PROFILE_6000;
+
+	return NULL;
+}
+#endif
+
 static int qg_load_battery_profile(struct qpnp_qg *chip)
 {
 	struct device_node *node = chip->dev->of_node;
 	struct device_node *profile_node;
 	int rc, tuple_len, len, i, avail_age_level = 0;
 #ifdef CONFIG_BATT_VERIFY_BY_DS28E16
-	union power_supply_propval pval = {0, };
-	profile_node = ERR_PTR(-ENXIO);
-	if (chip->max_verify_psy == NULL)
-		chip->max_verify_psy = power_supply_get_by_name("batt_verify");
+	const char *pack_profile = NULL;
 #endif
 
 	chip->batt_node = of_find_node_by_name(node, "qcom,battery-data");
@@ -3367,66 +3397,25 @@ static int qg_load_battery_profile(struct qpnp_qg *chip)
 		}
 	} else {
 #ifdef CONFIG_BATT_VERIFY_BY_DS28E16
-		if (chip->max_verify_psy != NULL) {
-			rc = power_supply_get_property(chip->max_verify_psy,
-						POWER_SUPPLY_PROP_CHIP_OK, &pval);
-			if (rc < 0) {
-				pr_err("qg_load_battery_profile : get romid error.\n");
-			}
-		}
+		pack_profile = qg_read_pack_profile(chip);
+		/*
+		 * A retry must not replace an already loaded profile with
+		 * the board default or report the fallback as a known pack.
+		 */
+		if (!pack_profile && chip->profile_loaded)
+			return 0;
 
-		// the battery is xiaomi's batt; FC code, custom id
-		if (pval.intval == true) {
-			rc = power_supply_get_property(chip->max_verify_psy,
-						POWER_SUPPLY_PROP_PAGE0_DATA, &pval);
-			if (rc < 0) {
-				pr_err("qg_load_battery_profile : get page0 error.\n");
-			} else {
-				if ((pval.arrayval[0] == 'A') ||  (pval.arrayval[0] == 'N') ){
-					if ((pval.arrayval[3] == '5') && (pval.arrayval[4] == '7') ) {
-						profile_node = of_batterydata_get_best_profile(chip->batt_node,
-							chip->batt_id_ohm / 1000, "m703-pm7150b-atl-5160mah");
-						chip->profile_judge_done = true;
-						profile_6000mah_judge = false;
-				       }else if ((pval.arrayval[3] == '6') && (pval.arrayval[4] == '1') ) {
-						profile_node = of_batterydata_get_best_profile(chip->batt_node,
-							chip->batt_id_ohm / 1000, "m703-atl-6000mah");
-						chip->profile_judge_done = true;
-						profile_6000mah_judge = true;
-				        }else{
-						profile_node = of_batterydata_get_best_profile(chip->batt_node,
-							chip->batt_id_ohm / 1000, "m703-pm7150b-atl-5160mah");
-						profile_6000mah_judge = false;
-						pr_err("lct profile_6000mah_judge=%d,chip->profile_judge_done=%d,pval.arrayval[0]=%c,pval.arrayval[3]=%c,pval.arrayval[4]=%c\n",
-				                        profile_6000mah_judge,chip->profile_judge_done,pval.arrayval[0],pval.arrayval[3],pval.arrayval[4]);
-				       }
-				}else{
-					profile_node = of_batterydata_get_best_profile(chip->batt_node,
-							chip->batt_id_ohm / 1000, "m703-pm7150b-atl-5160mah");
-					profile_6000mah_judge = false;
-					pr_err("lct profile_6000mah_judge=%d,chip->profile_judge_done=%d,pval.arrayval[0]=%c,pval.arrayval[3]=%c,pval.arrayval[4]=%c\n",
-	                                          profile_6000mah_judge,chip->profile_judge_done,pval.arrayval[0],pval.arrayval[3],pval.arrayval[4]);
-				}
-
-			}
-		}
-
-		if (chip->profile_judge_done == false) {
-			if (chip->profile_loaded == false) {
-				profile_node = of_batterydata_get_best_profile(chip->batt_node,
-						chip->batt_id_ohm / 1000, "m703-pm7150b-atl-5160mah");
-			} else {
-				return 0;
-			}
-		}
+		profile_node = of_batterydata_get_best_profile(chip->batt_node,
+				chip->batt_id_ohm / 1000,
+				pack_profile ?: QG_PROFILE_5160);
 #else
 		profile_node = of_batterydata_get_best_profile(chip->batt_node,
 				chip->batt_id_ohm / 1000, NULL);
 #endif
 	}
 
-	if (IS_ERR(profile_node)) {
-		rc = PTR_ERR(profile_node);
+	if (IS_ERR_OR_NULL(profile_node)) {
+		rc = profile_node ? PTR_ERR(profile_node) : -ENODATA;
 		pr_err("Failed to detect valid QG battery profile %d\n", rc);
 		return rc;
 	}
@@ -3537,6 +3526,13 @@ static int qg_load_battery_profile(struct qpnp_qg *chip)
 				chip->ttf->step_chg_cfg[i].value);
 		}
 	}
+
+#ifdef CONFIG_BATT_VERIFY_BY_DS28E16
+	if (pack_profile && !strcmp(pack_profile, chip->bp.batt_type_str)) {
+		profile_6000mah_judge = !strcmp(pack_profile, QG_PROFILE_6000);
+		chip->profile_judge_done = true;
+	}
+#endif
 
 	qg_dbg(chip, QG_DEBUG_PROFILE, "profile=%s FV=%duV FCC=%dma\n",
 			chip->bp.batt_type_str, chip->bp.float_volt_uv,
@@ -5001,7 +4997,6 @@ static int qpnp_qg_probe(struct platform_device *pdev)
 	memset(chip->ds_romid, 0, 8);
 	memset(chip->ds_status, 0, 8);
 	memset(chip->ds_page0, 0, 16);
-	retry_batt_profile = 0;
 	//retry_battery_authentic_result = 0;
 	retry_ds_romid = 0;
 	retry_ds_status = 0;
