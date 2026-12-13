@@ -50,6 +50,9 @@
 #define PM_IDLE_WAIT_MS		1000
 #define FC2_BUSY_RETRIES		3
 #define FC2_TUNE_RETRIES		30
+#define FC2_SETTLE_SAMPLES		2
+#define FC2_VBUS_LOW_MV			50
+#define FC2_VBUS_HIGH_MV		200
 
 enum {
 	PM_ALGO_RET_OK,
@@ -341,10 +344,9 @@ static void usbpd_pm_update_cp_status(struct usbpd_pm *pdpm)
 	if (pdpm->bms_psy) {
 		ret = power_supply_get_property(pdpm->bms_psy,
 				POWER_SUPPLY_PROP_CURRENT_NOW, &val);
-		if (!ret) {
-			if (pdpm->cp.vbus_pres)
-				pdpm->cp.ibat_curr = -(val.intval / 1000);
-		}
+		if (ret)
+			return;
+		pdpm->cp.ibat_curr = -(val.intval / 1000);
 		ret = power_supply_get_property(pdpm->bms_psy,
 				POWER_SUPPLY_PROP_FASTCHARGE_MODE, &val);
 		if (!ret) {
@@ -923,6 +925,7 @@ static unsigned int usbpd_pm_sm(struct usbpd_pm *pdpm)
 		}
 		pdpm->pps_busy = 0;
 		pdpm->tune_retries = 0;
+		pdpm->settle_samples = 0;
 		pdpm->request_current = pdpm->apdo_max_curr;
 		usbpd_pm_move_state(pdpm, PD_PM_STATE_FC2_ENTRY_1);
 		break;
@@ -935,12 +938,33 @@ static unsigned int usbpd_pm_sm(struct usbpd_pm *pdpm)
 
 	case PD_PM_STATE_FC2_ENTRY_2:
 		target_mv = pdpm->cp.vbat_volt * 2 + BUS_VOLT_INIT_UP;
-		if (pdpm->cp.vbus_volt >= target_mv - 50 &&
-		    pdpm->cp.vbus_volt <= target_mv + 200) {
+		/* Compare the sample with the last accepted, not the next, RDO.
+		 * IBUS is pump current, not total cable current.
+		 */
+		pr_info("FC2 settle: step=%u req=%d vbus=%d delta=%d target=%d vbat=%d ibat=%d\n",
+			pdpm->tune_retries, pdpm->request_voltage,
+			pdpm->cp.vbus_volt, pdpm->request_voltage - pdpm->cp.vbus_volt,
+			target_mv, pdpm->cp.vbat_volt, pdpm->cp.ibat_curr);
+		if (pd_get_batt_current_thermal_level(pdpm, &thermal_level))
+			goto pump_failed;
+		if (thermal_level >= MAX_THERMAL_LEVEL ||
+		    pd_disable_cp_by_jeita_status(pdpm)) {
+			pdpm->recover = true;
+			usbpd_pm_move_state(pdpm, PD_PM_STATE_FC2_EXIT);
+			break;
+		}
+		if (pdpm->cp.vbus_volt >= target_mv - FC2_VBUS_LOW_MV &&
+		    pdpm->cp.vbus_volt <= target_mv + FC2_VBUS_HIGH_MV) {
 			usbpd_pm_move_state(pdpm, PD_PM_STATE_FC2_ENTRY_3);
 			break;
 		}
 		if (pdpm->tune_retries >= FC2_TUNE_RETRIES) {
+			/* Allow two more ADC samples, never extra voltage steps. */
+			if (pdpm->cp.vbus_volt < target_mv &&
+			    pdpm->settle_samples < FC2_SETTLE_SAMPLES) {
+				pdpm->settle_samples++;
+				break;
+			}
 			pr_warn("FC2: VBUS did not settle: actual=%d target=%d\n",
 				pdpm->cp.vbus_volt, target_mv);
 			usbpd_pm_move_state(pdpm, PD_PM_STATE_FC2_EXIT);
@@ -954,8 +978,8 @@ static unsigned int usbpd_pm_sm(struct usbpd_pm *pdpm)
 	case PD_PM_STATE_FC2_ENTRY_3:
 		/* Recheck after the settling interval, before enabling either pump. */
 		target_mv = pdpm->cp.vbat_volt * 2 + BUS_VOLT_INIT_UP;
-		if (pdpm->cp.vbus_volt < target_mv - 50 ||
-		    pdpm->cp.vbus_volt > target_mv + 200 ||
+		if (pdpm->cp.vbus_volt < target_mv - FC2_VBUS_LOW_MV ||
+		    pdpm->cp.vbus_volt > target_mv + FC2_VBUS_HIGH_MV ||
 		    pd_get_batt_current_thermal_level(pdpm, &thermal_level))
 			goto pump_failed;
 		if (thermal_level >= MAX_THERMAL_LEVEL ||
@@ -1286,7 +1310,8 @@ static int usbpd_pm_probe(struct platform_device *pdev)
 	platform_set_drvdata(pdev, pdpm);
 
 	usbpd_check_cp_psy(pdpm);
-	usbpd_check_cp_sec_psy(pdpm);
+	if (pm_config.cp_sec_enable)
+		usbpd_check_cp_sec_psy(pdpm);
 	usbpd_check_usb_psy(pdpm);
 
 	INIT_WORK(&pdpm->usb_psy_change_work, usb_psy_change_work);
@@ -1310,7 +1335,10 @@ static int usbpd_pm_remove(struct platform_device *pdev)
 
 	power_supply_unreg_notifier(&pdpm->nb);
 	cancel_work_sync(&pdpm->usb_psy_change_work);
-	cancel_delayed_work_sync(&pdpm->pm_work);
+	if (pdpm->pd_active)
+		usbpd_pd_contact(pdpm, false);
+	else
+		cancel_delayed_work_sync(&pdpm->pm_work);
 
 	return 0;
 }

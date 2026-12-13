@@ -203,6 +203,7 @@ enum hvdcp3_type {
 #define PD_UNVERIFED_CURRENT		4800000
 /* used for bq charge pump solution */
 #define MAIN_CHARGER_ICL	2000000
+#define PPS_ENTRY_ICL_UA	1000000
 #define QC3_CHARGER_ICL		500000
 
 #define MAIN_CHARGER_STOP_ICL	50000
