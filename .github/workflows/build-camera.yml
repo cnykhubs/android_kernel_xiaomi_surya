@@ -32,8 +32,9 @@ jobs:
 
       - name: Test packager and block OTA reader
         run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq e2fsprogs
           python3 -m pip install --only-binary=:all: Brotli==1.2.1
-          test -x /usr/sbin/debugfs
           python3 -m unittest discover -v
 
       - name: Fetch and verify the pinned Surya Global recovery ZIP
@@ -72,6 +73,11 @@ jobs:
           unzip -tq "$MODULE"
           unzip -p "$MODULE" module.prop | grep -Fx 'id=surya_miuicamera'
           unzip -p "$MODULE" customize.sh | sh -n
+          unzip -p "$MODULE" system.prop | grep -q 'ro.product.device=surya'
+          unzip -p "$MODULE" sepolicy.rule | grep -q 'platform_app'
+          for s in post-fs-data.sh service.sh uninstall.sh; do
+            unzip -p "$MODULE" "$s" | sh -n
+          done
           apk="$RUNNER_TEMP/MiuiCamera.apk"
           unzip -p "$MODULE" system/app/SuryaMiuiCamera/SuryaMiuiCamera.apk > "$apk"
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
