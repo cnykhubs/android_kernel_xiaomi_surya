@@ -41,6 +41,24 @@ class CameraModuleTest(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             self.pack()
 
+    def test_module_files(self):
+        self.pack()
+        with ZipFile(self.output) as module:
+            names = module.namelist()
+            for name in ('module.prop', 'customize.sh', 'system.prop', 'sepolicy.rule',
+                         'post-fs-data.sh', 'service.sh', 'uninstall.sh',
+                         build.APP + '/SuryaMiuiCamera.apk',
+                         'system/etc/device_features/surya.xml'):
+                self.assertIn(name, names)
+            for name in ('customize.sh', 'post-fs-data.sh', 'service.sh', 'uninstall.sh'):
+                subprocess.run(['sh', '-n'], input=module.read(name), check=True)
+            module_prop = module.read('module.prop')
+            self.assertIn(b'id=surya_miuicamera', module_prop)
+            self.assertIn(b'needRamdisk=false', module_prop)
+            self.assertIn(b'ro.product.device=surya', module.read('system.prop'))
+            self.assertIn(b'platform_app camera_device', module.read('sepolicy.rule'))
+            self.assertIn(b'persist.surya.miuicamera.restart_hal', module.read('service.sh'))
+
     def test_zip_and_directory(self):
         source = self.root / 'dump'
         archive = self.root / 'dump.zip'
