@@ -9,6 +9,7 @@
 
 #include <linux/slab.h> /* kfree() */
 #include <linux/module.h>
+#include <linux/mutex.h>
 #include <linux/err.h>
 #include <linux/gpio.h>
 #include <linux/kernel.h>
@@ -1010,20 +1011,21 @@ unsigned char *Challenge, unsigned char *Secret_Seeds, unsigned char *S_Secret)
 static int ds28el16_Read_RomID_retry(unsigned char *RomID)
 {
 	int i;
-    static bool read_romid_ok = false;
+	unsigned char id[8];
+	static bool read_romid_ok;
 
-	ds_dbg("read rom id communication start ...\n");
-	if(read_romid_ok){
-			ds_dbg("ds28el16_Read_RomID_retry success ...\n");
+	if (read_romid_ok) {
+		if (RomID != mi_romid)
+			memcpy(RomID, mi_romid, sizeof(id));
+		return DS_TRUE;
+	}
+
+	for (i = 0; i < GET_ROM_ID_RETRY; i++) {
+		DS28E16_cmd_romid_pre();
+		if (Read_RomID(id) == DS_TRUE) {
+			memcpy(RomID, id, sizeof(id));
+			read_romid_ok = true;
 			return DS_TRUE;
-	}else{
-		for (i = 0; i < GET_ROM_ID_RETRY; i++) {
-			DS28E16_cmd_romid_pre();
-			if (Read_RomID(RomID) == DS_TRUE) {
-				ds_dbg("ds28el16_Read_RomID_retry success %d\n", i);
-				read_romid_ok = true;
-				return DS_TRUE;
-			}
 		}
 	}
 	ds_log("ds28el16_Read_RomID_retry fail\n");
@@ -1152,7 +1154,10 @@ static enum power_supply_property verify_props[] = {
 	POWER_SUPPLY_PROP_CHIP_OK,
 };
 
-static int verify_get_property(struct power_supply *psy, enum power_supply_property psp,
+/* All front ends share one wire and the same ROM and page caches. */
+static DEFINE_MUTEX(ds28e16_access_lock);
+
+static int verify_get_property_locked(struct power_supply *psy, enum power_supply_property psp,
 					union power_supply_propval *val)
 {
 	int ret;
@@ -1236,6 +1241,18 @@ static int verify_get_property(struct power_supply *psy, enum power_supply_prope
 	return 0;
 }
 
+static int verify_get_property(struct power_supply *psy,
+			       enum power_supply_property psp,
+			       union power_supply_propval *val)
+{
+	int rc;
+
+	mutex_lock(&ds28e16_access_lock);
+	rc = verify_get_property_locked(psy, psp, val);
+	mutex_unlock(&ds28e16_access_lock);
+	return rc;
+}
+
 static int verify_set_property(struct power_supply *psy,
 			       enum power_supply_property prop,
 			       const union power_supply_propval *val)
@@ -1304,11 +1321,6 @@ static int verify_psy_register(struct ds28e16_data *ds)
 }
 
 
-static void verify_psy_unregister(struct ds28e16_data *ds)
-{
-	power_supply_unregister(ds->verify_psy);
-}
-
 // parse dts
 static int ds28e16_parse_dt(struct device *dev,
 				struct ds28e16_data *pdata)
@@ -1333,8 +1345,10 @@ struct device_attribute *attr, char *buf)
 {
 	int result;
 
+	mutex_lock(&ds28e16_access_lock);
 	result = AuthenticateDS28E16(auth_ANON, auth_BDCONST, 0,
 			pagenumber, challenge, session_seed, S_secret);
+	mutex_unlock(&ds28e16_access_lock);
 	if (result == ERROR_R_STATUS)
 		return scnprintf(buf, PAGE_SIZE,
 			"Authenticate failed : ERROR_R_STATUS!\n");
@@ -1366,7 +1380,9 @@ struct device_attribute *attr, char *buf)
 	int i = 0; int count = 0;
 
 	for (i = 0; i < attr_trytimes; i++) {
+		mutex_lock(&ds28e16_access_lock);
 		status = ds28el16_Read_RomID_retry(RomID);
+		mutex_unlock(&ds28e16_access_lock);
 
 		if (status == DS_TRUE) {
 			count++;
@@ -1419,7 +1435,9 @@ struct device_attribute *attr, char *buf)
 	int i = 0; int count = 0;
 
 	for (i = 0; i < attr_trytimes; i++) {
+		mutex_lock(&ds28e16_access_lock);
 		result = ds28el16_get_page_data_retry(pagenumber, pagedata);
+		mutex_unlock(&ds28e16_access_lock);
 
 		if (result == DS_TRUE) {
 			count++;
@@ -1463,7 +1481,9 @@ const char *buf, size_t count)
 	pagedata[8], pagedata[9], pagedata[10], pagedata[11],
 	pagedata[12], pagedata[13], pagedata[14], pagedata[15]);
 
+	mutex_lock(&ds28e16_access_lock);
 	result = DS28E16_cmd_writeMemory(pagenumber, pagedata);
+	mutex_unlock(&ds28e16_access_lock);
 	if (result == DS_TRUE)
 		ds_log("DS28E16_cmd_writeMemory success!\n");
 	else
@@ -1640,7 +1660,9 @@ struct device_attribute *attr, char *buf)
 
 
 	for (i = 0; i < attr_trytimes; i++) {
+		mutex_lock(&ds28e16_access_lock);
 		result = ds28el16_get_page_status_retry(status);
+		mutex_unlock(&ds28e16_access_lock);
 
 		if (result == DS_TRUE) {
 			count++;
@@ -1758,28 +1780,13 @@ static int ds28e16_probe(struct platform_device *pdev)
 	if (!pdev->dev.of_node || !of_device_is_available(pdev->dev.of_node))
 		return -ENODEV;
 
-	if (pdev->dev.of_node) {
-		ds28e16_data = devm_kzalloc(&pdev->dev,
-			sizeof(struct ds28e16_data),
-			GFP_KERNEL);
-		if (!ds28e16_data) {
-			ds_err("Failed to allocate memory\n");
-			return -ENOMEM;
-		}
+	ds28e16_data = devm_kzalloc(&pdev->dev, sizeof(*ds28e16_data), GFP_KERNEL);
+	if (!ds28e16_data)
+		return -ENOMEM;
 
-		retval = ds28e16_parse_dt(&pdev->dev, ds28e16_data);
-		if (retval) {
-			retval = -EINVAL;
-			goto ds28e16_parse_dt_err;
-		}
-	} else {
-		ds28e16_data = pdev->dev.platform_data;
-	}
-
-	if (!ds28e16_data) {
-		ds_err("No platform data found\n");
-		return -EINVAL;
-	}
+	retval = ds28e16_parse_dt(&pdev->dev, ds28e16_data);
+	if (retval)
+		return retval;
 
 	ds28e16_data->dev = &pdev->dev;
 	ds28e16_data->pdev = pdev;
@@ -1795,7 +1802,7 @@ static int ds28e16_probe(struct platform_device *pdev)
 	retval = sysfs_create_group(&ds28e16_data->dev->kobj, &ds_attr_group);
 	if (retval) {
 		ds_err("Failed to register sysfs, err:%d\n", retval);
-		goto ds28e16_create_group_err;
+		goto ds28e16_psy_register_err;
 	}
 
 	retval = power_supply_get_property(ds28e16_data->verify_psy,
@@ -1806,12 +1813,8 @@ static int ds28e16_probe(struct platform_device *pdev)
 	}
 	return 0;
 
-ds28e16_create_group_err:
-//sysfs_remove_groups(&ds28e16_data->dev->kobj, &(&ds_attr_group));
 ds28e16_psy_register_err:
-dev_set_drvdata(ds28e16_data->dev, NULL);
-ds28e16_parse_dt_err:
-	kfree(ds28e16_data);
+	platform_set_drvdata(pdev, NULL);
 	return retval;
 }
 
@@ -1819,8 +1822,8 @@ static int ds28e16_remove(struct platform_device *pdev)
 {
 	struct ds28e16_data *ds28e16_data = platform_get_drvdata(pdev);
 
-	verify_psy_unregister(ds28e16_data);
-	kfree(ds28e16_data);
+	sysfs_remove_group(&pdev->dev.kobj, &ds_attr_group);
+	cancel_delayed_work_sync(&ds28e16_data->authentic_work);
 	return 0;
 }
 
