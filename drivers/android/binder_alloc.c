@@ -343,6 +343,36 @@ static inline struct vm_area_struct *binder_alloc_get_vma(
 	return vma;
 }
 
+/*
+ * Async transactions may use half the mapping. Scan below 20% of
+ * that quota until a sender is identified.
+ * The caller holds alloc->mutex and has inserted the new buffer.
+ */
+static bool binder_oneway_spam_locked(struct binder_alloc *alloc, pid_t sender)
+{
+	struct rb_node *n;
+	unsigned int count = 0;
+	size_t bytes = 0;
+
+	if (alloc->free_async_space >= alloc->buffer_size / 10 ||
+	    alloc->oneway_spam_detected)
+		return false;
+
+	for (n = rb_first(&alloc->allocated_buffers); n; n = rb_next(n)) {
+		struct binder_buffer *buf = rb_entry(n, struct binder_buffer,
+						     rb_node);
+
+		if (!buf->async_transaction || buf->sender_tgid != sender)
+			continue;
+		bytes += binder_alloc_buffer_size(alloc, buf);
+		if (++count > 50 || bytes > alloc->buffer_size / 4) {
+			alloc->oneway_spam_detected = true;
+			return true;
+		}
+	}
+	return false;
+}
+
 static struct binder_buffer *binder_alloc_new_buf_locked(
 				struct binder_alloc *alloc,
 				size_t data_size,
@@ -486,9 +516,13 @@ static struct binder_buffer *binder_alloc_new_buf_locked(
 	buffer->data_size = data_size;
 	buffer->offsets_size = offsets_size;
 	buffer->async_transaction = is_async;
+	buffer->sender_tgid = current->tgid;
+	buffer->oneway_spam_suspect = false;
 	buffer->extra_buffers_size = extra_buffers_size;
 	if (is_async) {
 		alloc->free_async_space -= size;
+		buffer->oneway_spam_suspect = binder_oneway_spam_locked(alloc,
+							buffer->sender_tgid);
 		binder_alloc_debug(BINDER_DEBUG_BUFFER_ALLOC_ASYNC,
 			     "%d: binder_alloc_buf size %zd async free %zd\n",
 			      alloc->pid, size, alloc->free_async_space);
@@ -614,6 +648,8 @@ static void binder_free_buf_locked(struct binder_alloc *alloc,
 
 	if (buffer->async_transaction) {
 		alloc->free_async_space += buffer_size;
+		if (alloc->free_async_space >= alloc->buffer_size / 10)
+			alloc->oneway_spam_detected = false;
 		binder_alloc_debug(BINDER_DEBUG_BUFFER_ALLOC_ASYNC,
 			     "%d: binder_free_buf size %zd async free %zd\n",
 			      alloc->pid, size, alloc->free_async_space);
