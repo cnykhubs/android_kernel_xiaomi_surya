@@ -9,13 +9,16 @@ and manifest markers are sanity checks, not verification of the source or APK si
 
 ## Recovery ZIP on a remote runtime (slow connections)
 
-Open `Surya_MIUI_Camera.ipynb` in Google Colab and run all cells in a fresh
+Open `Surya_MIUI_Camera.ipynb` in Google Colab and run the single cell in a fresh
 hosted CPU runtime. It includes the two Python scripts, so no repository clone
 or ROM upload is needed. Do not use a local runtime if bandwidth is limited.
 The runtime downloads Xiaomi's full V14.0.2.0.SJGMIXM Android 12 recovery
 ZIP and checks the MD5 listed for `surya_global` in the
 [firmware metadata](https://github.com/XiaomiFirmwareUpdater/miui-updates-tracker/blob/master/data/latest.yml).
 MD5 is an integrity check, not a signature. The notebook does not access Drive.
+Both scripts are written to `/content/surya-miui-camera` on each run. Rerun
+in the same runtime to reuse a verified ROM or download the completed module
+again. If a step fails, copy the last error line, including the exit code.
 Only the resulting test module is offered to the browser. If automatic download
 is blocked, download the `Surya-MiuiCamera-...-KSU-test.zip` file from the
 Colab Files pane. Delete the runtime after downloading.

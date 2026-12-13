@@ -3,6 +3,7 @@ import io
 import json
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -16,19 +17,19 @@ class RecoveryTest(unittest.TestCase):
     def test_colab_sources(self):
         folder = Path(__file__).parent
         notebook = json.loads((folder / 'Surya_MIUI_Camera.ipynb').read_text())
-        embedded = set()
-        for cell in notebook['cells']:
-            if cell['cell_type'] != 'code':
-                continue
-            code = ''.join(cell['source'])
-            if code.startswith('%%writefile '):
-                header, code = code.split('\n', 1)
-                name = header.split()[1]
-                self.assertIn(name, ('build.py', 'recovery.py'))
-                self.assertEqual(code, (folder / name).read_text())
-                embedded.add(name)
-            compile(code, 'colab', 'exec')
-        self.assertEqual(embedded, {'build.py', 'recovery.py'})
+        cells = [c for c in notebook['cells'] if c['cell_type'] == 'code']
+        self.assertEqual(len(cells), 1)
+        code = ''.join(cells[0]['source'])
+        compile(code, 'colab', 'exec')
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            env = {'work': work, 'subprocess': subprocess}
+            exec(code[code.index('def run_step'):code.index('if not module.exists():')], env)
+            for name in ('build.py', 'recovery.py'):
+                self.assertEqual((work / name).read_bytes(), (folder / name).read_bytes())
+            with self.assertRaisesRegex(RuntimeError, 'kode 2.*diagnostic'):
+                env['run_step']('Test', [sys.executable, '-c',
+                                        'import sys; print("diagnostic", file=sys.stderr); sys.exit(2)'])
 
     def test_bad_transfer_list(self):
         for entry in ('move 0 2,0,1', 'new 2,1,0', 'new 2,0', 'new 2,0,9999999'):
