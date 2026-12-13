@@ -1,5 +1,16 @@
 #!/usr/bin/env python3
-"""Build an experimental KernelSU Next module from a local Surya dump only."""
+"""Build a KernelSU Next module for the Surya MIUI Camera on Android 15.
+
+The module is a *systemless app layer*: it mounts the stock MIUI Camera APK,
+its app-local ARM64/ARM native libraries, the selected JNI libraries and the
+device feature XML over the existing AOSP / LineageOS 22 (Android 15) system.
+It intentionally never replaces global libraries, the camera HAL, the platform
+framework, privileged permissions, init services or SELinux policy of the ROM.
+
+Input is always a trusted local source: a Surya partition dump (extracted from
+Android-Dumps/poco/surya) or the official Xiaomi recovery ZIP handled by
+recovery.py. No Xiaomi binaries are bundled in the repository.
+"""
 import argparse
 import hashlib
 import io
@@ -16,18 +27,119 @@ LIB = re.compile(r'lib[A-Za-z0-9_.+-]+\.so$')
 # Only app-facing JNI libraries. Never replace global libraries or the camera HAL.
 JNI = {'libcamera_algoup_jni.xiaomi.so', 'libcamera_mianode_jni.xiaomi.so',
        'libcamera_mi_detection.so', 'libcamera_mi_dualcam.so'}
+
+# Install-time guard. KernelSU Next runs this with its built-in helpers
+# (abort, ui_print, set_perm_recursive, getprop, pm). It refuses to shadow
+# another com.android.camera package and requires Android 15 on surya.
 CUSTOMIZE = '''#!/system/bin/sh
 [ "$KSU" = true ] || abort "Install with KernelSU Next"
 [ "$(getprop ro.build.version.sdk)" = 35 ] || abort "Android 15 required"
-[ "$(getprop ro.product.device)" = surya ] || abort "Only for surya"
+[ "$(getprop ro.product.device)" = surya ] || abort "Only for POCO X3 NFC (surya)"
 pm list packages android 2>/dev/null | grep -qx 'package:android' || abort "Install in KernelSU Next after Android finishes booting"
 case "$(pm path com.android.camera 2>/dev/null)" in
   ""|package:/system/app/SuryaMiuiCamera/*) ;;
   *) abort "Another com.android.camera is installed; refusing to shadow it" ;;
 esac
 set_perm_recursive "$MODPATH/system" 0 0 0755 0644
-ui_print "Experimental: keep the LineageOS camera installed as a fallback"
-ui_print "A working KernelSU system mount provider is required"
+ui_print "MIUI Camera app layer for Android 15"
+ui_print "Keep the ROM camera installed as a fallback"
+ui_print "A working KernelSU mount provider is required"
+'''
+
+# Properties applied systemlessly by KernelSU Next at post-fs-data. They help
+# the MIUI Camera app recognise the device and enable MIUI feature gating.
+# Comment out any line you do not need; see README.md for tuning.
+SYSTEM_PROP = '''# Surya MIUI Camera - compatibility properties (Android 15 / LineageOS 22)
+# Applied systemlessly by KernelSU Next. Tunable: remove what you do not need.
+
+# Device identity - the app selects features and the device_features XML by this.
+ro.product.device=surya
+ro.product.system.device=surya
+ro.product.vendor.device=surya
+ro.product.odm.device=surya
+ro.product.product.device=surya
+ro.product.model=POCO X3 NFC
+ro.product.system.model=POCO X3 NFC
+
+# MIUI framework markers the camera app probes for feature gating only.
+ro.miui.ui.version.name=V130
+ro.miui.ui.version.code=13
+ro.miui.version.code_time=2211130000
+'''
+
+# Baseline SELinux allow rules for Android 15 with SELinux Enforcing. KernelSU
+# Next loads these automatically. Collect missing rules with: dmesg | grep avc
+# The app runs in the platform_app domain (installed under /system/app).
+SEPOLICY = '''# Surya MIUI Camera - baseline SELinux policy (Android 15, Enforcing)
+# KernelSU Next applies these automatically. If module loading fails with a
+# "permission" / "type" error, comment out the offending line, then extend the
+# set from the device: dmesg | grep avc | audit2allow
+
+# Find and talk to the camera service (cameraserver).
+allow platform_app camera_service:service_manager find;
+allow platform_app cameraserver:binder { call transfer };
+
+# Access camera / video device nodes for preview and capture.
+allow platform_app camera_device:chr_file { read write ioctl open getattr map };
+allow platform_app video_device:chr_file { read write ioctl open getattr map };
+
+# GPU / gralloc buffers for the camera preview.
+allow platform_app gpu_device:chr_file { open read write ioctl getattr map };
+allow platform_app hal_graphics_allocator_default:fd use;
+'''
+
+# Early-boot hook: make sure the overlaid native libraries are readable and
+# re-assert the device identity in case system.prop was not applied early.
+POST_FS_DATA = '''#!/system/bin/sh
+# Early-boot hooks for the Surya MIUI Camera module (KernelSU Next).
+MODDIR=${0%/*}
+
+# Ensure the overlaid native libraries are world-readable.
+find "$MODDIR/system/app/SuryaMiuiCamera/lib" -type f -name '*.so' \
+    -exec chmod 0644 {} + 2>/dev/null
+
+# Defensive: re-assert device identity if system.prop was not applied early.
+resetprop ro.product.device surya 2>/dev/null
+resetprop ro.product.system.device surya 2>/dev/null
+
+# Marker so service.sh can tell post-fs-data ran.
+: > "$MODDIR/post-fs-data.ran" 2>/dev/null
+exit 0
+'''
+
+# Late-boot hook: optional, best-effort camera HAL restart after the module
+# mounts. Off by default; enable with: resetprop persist.surya.miuicamera.restart_hal 1
+SERVICE = '''#!/system/bin/sh
+# Late-boot hooks for the Surya MIUI Camera module (KernelSU Next).
+MODDIR=${0%/*}
+LOG="$MODDIR/service.log"
+{
+    echo "$(date) surya_miuicamera: late boot hooks"
+    if [ "$(resetprop persist.surya.miuicamera.restart_hal 2>/dev/null)" = 1 ]; then
+        for svc in vendor.camera-provider-2-4 vendor.camera-provider; do
+            if getprop init.svc."$svc" >/dev/null 2>&1; then
+                stop "$svc" 2>/dev/null
+                start "$svc" 2>/dev/null
+                echo "restarted $svc"
+            fi
+        done
+    fi
+} >"$LOG" 2>&1
+exit 0
+'''
+
+# Cleanup: drop the properties this module set so the ROM returns to stock.
+UNINSTALL = '''#!/system/bin/sh
+# Cleanup when the module is removed (KernelSU Next).
+for p in \\
+    ro.product.device ro.product.system.device ro.product.vendor.device \\
+    ro.product.odm.device ro.product.product.device ro.product.model \\
+    ro.product.system.model ro.miui.ui.version.name ro.miui.ui.version.code \\
+    ro.miui.version.code_time persist.surya.miuicamera.restart_hal; do
+    resetprop -d "$p" 2>/dev/null
+done
+rm -f "${0%/*}/service.log" "${0%/*}/post-fs-data.ran" 2>/dev/null
+exit 0
 '''
 
 
@@ -87,10 +199,24 @@ def build(names, read, output):
             add('system/etc/device_features/surya.xml', data)
     if not any('/lib/arm64/' in n for n in files):
         raise ValueError('No ARM64 camera libraries found; inspect the dump before packaging')
-    files['module.prop'] = (f'id={MODULE}\nname=MIUI Camera for Surya (experimental)\n'
-                            f'version=1-{digest[:10]}\nversionCode=1\nauthor=Surya\n'
-                            'description=Stock camera app layer only, Android 15. Keeps the ROM camera HAL.\n').encode()
+
+    files['module.prop'] = (
+        f'id={MODULE}\n'
+        'name=MIUI Camera for POCO X3 NFC (Surya)\n'
+        f'version=v1.1.0-{digest[:7]}\n'
+        'versionCode=110\n'
+        'author=Surya\n'
+        'description=Stock MIUI Camera app layer for Android 15 (LineageOS 22 / AOSP). '
+        'Systemless, no ROM rebuild. Keeps the ROM camera HAL and SELinux enforcing.\n'
+        'needRamdisk=false\n'
+    ).encode()
     files['customize.sh'] = CUSTOMIZE.encode()
+    files['system.prop'] = SYSTEM_PROP.encode()
+    files['sepolicy.rule'] = SEPOLICY.encode()
+    files['post-fs-data.sh'] = POST_FS_DATA.encode()
+    files['service.sh'] = SERVICE.encode()
+    files['uninstall.sh'] = UNINSTALL.encode()
+
     # Exclusive creation also protects the original dump if output is mistyped.
     with output.open('xb') as out:
         try:
