@@ -385,24 +385,11 @@ EXPORT_SYMBOL(msm_vidc_g_ctrl);
 int msm_vidc_g_ext_ctrl(void *instance, struct v4l2_ext_controls *control)
 {
 	struct msm_vidc_inst *inst = instance;
-	struct v4l2_ext_control *ext_control;
-	int i = 0, rc = 0;
 
-	if (!inst || !control)
+	if (!inst || !control || (control->count && !control->controls))
 		return -EINVAL;
 
-	ext_control = control->controls;
-
-	for (i = 0; i < control->count; i++) {
-		switch (ext_control[i].id) {
-		default:
-			dprintk(VIDC_ERR,
-				"This control %x is not supported yet\n",
-					ext_control[i].id);
-			break;
-		}
-	}
-	return rc;
+	return v4l2_g_ext_ctrls(&inst->ctrl_handler, control);
 }
 EXPORT_SYMBOL(msm_vidc_g_ext_ctrl);
 
