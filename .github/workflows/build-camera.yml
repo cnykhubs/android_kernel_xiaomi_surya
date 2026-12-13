@@ -1,0 +1,90 @@
+name: Build Surya MIUI Camera module
+
+on:
+  push:
+    paths:
+      - '.github/workflows/build-camera.yml'
+      - 'packaging/miuicamera/*.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: camera-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  camera:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      MODULE: Surya-MiuiCamera-V14.0.2.0.SJGMIXM-KSU-test.zip
+    defaults:
+      run:
+        shell: bash
+        working-directory: packaging/miuicamera
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: packaging/miuicamera
+          persist-credentials: false
+
+      - name: Test packager and block OTA reader
+        run: |
+          python3 -m pip install --only-binary=:all: Brotli==1.2.1
+          test -x /usr/sbin/debugfs
+          python3 -m unittest discover -v
+
+      - name: Fetch and verify the pinned Surya Global recovery ZIP
+        run: |
+          suffix=$(python3 -c 'import recovery; print(recovery.VERSION + "/" + recovery.ROM)')
+          md5=$(python3 -c 'import recovery; print(recovery.MD5)')
+          cd "$RUNNER_TEMP"
+          for host in cdnorg.d.miui.com bigota.d.miui.com hugeota.d.miui.com; do
+            echo "Downloading from $host"
+            if curl --fail --silent --show-error --location --proto '=https' \
+                --connect-timeout 20 --max-time 540 --speed-limit 65536 --speed-time 60 \
+                --max-filesize 4294967296 "https://$host/$suffix" -o recovery.part &&
+                echo "$md5  recovery.part" | md5sum --check; then
+              mv recovery.part recovery.zip
+              sha256sum recovery.zip >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "::warning::No matching recovery ZIP from $host"
+            rm -f recovery.part
+          done
+          echo '::error::Could not fetch a checksum-matching Surya Global recovery ZIP from Xiaomi'
+          exit 1
+
+      - name: Extract app files and create KernelSU Next module
+        run: |
+          if ! python3 -u recovery.py --rom "$RUNNER_TEMP/recovery.zip" -o "$MODULE" > "$RUNNER_TEMP/camera.log" 2>&1; then
+            tail -n 15 "$RUNNER_TEMP/camera.log" | while IFS= read -r line; do
+              printf '::error::%s\n' "${line//%/%25}"
+            done
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/camera.log"
+
+      - name: Check module, APK signature and package ID
+        run: |
+          unzip -tq "$MODULE"
+          unzip -p "$MODULE" module.prop | grep -Fx 'id=surya_miuicamera'
+          unzip -p "$MODULE" customize.sh | sh -n
+          apk="$RUNNER_TEMP/MiuiCamera.apk"
+          unzip -p "$MODULE" system/app/SuryaMiuiCamera/SuryaMiuiCamera.apk > "$apk"
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$tools/apksigner" verify --min-sdk-version 35 --max-sdk-version 35 "$apk"
+          "$tools/aapt2" dump badging "$apk" > "$RUNNER_TEMP/camera-info"
+          grep -F "package: name='com.android.camera'" "$RUNNER_TEMP/camera-info" >> "$GITHUB_STEP_SUMMARY"
+          sha256sum "$MODULE" >> "$GITHUB_STEP_SUMMARY"
+          echo 'Experimental app layer only. Not tested on hardware. Install via KernelSU Next, not recovery.' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload only the installable test ZIP
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: packaging/miuicamera/${{ env.MODULE }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 7

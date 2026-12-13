@@ -2,6 +2,9 @@ name: Build Surya kernel
 
 on:
   push:
+    paths-ignore:
+      - "packaging/miuicamera/**"
+      - ".github/workflows/build-camera.yml"
   workflow_dispatch:
 
 permissions:

@@ -7,6 +7,20 @@ actual files rather than Git LFS pointers. It does not download anything.
 No Xiaomi binaries are included. Use a single firmware revision. The device
 and manifest markers are sanity checks, not verification of the source or APK signature.
 
+## GitHub Actions (no local ROM download)
+
+Open **Actions → Build Surya MIUI Camera module**. A push changing the
+camera workflow or Python scripts builds it separately from AnyKernel3.
+Use **Re-run jobs** on a previous run to retry the same revision. Manual
+dispatch is also available once the workflow is on the default branch.
+
+The standard Ubuntu runner tries Xiaomi CDN endpoints for the same pinned
+Global release. It checks the ROM checksum, runs the packager, then checks the
+module layout, APK signature and package name. It publishes only the test module
+as a direct ZIP artifact for seven days. In a public repository that artifact
+is public to signed-in GitHub users. Neither the ROM nor signing keys are
+stored in the repository. A successful job is not a hardware test.
+
 ## Recovery ZIP on a remote runtime (slow connections)
 
 Open `Surya_MIUI_Camera.ipynb` in Google Colab and run the single cell in a fresh
