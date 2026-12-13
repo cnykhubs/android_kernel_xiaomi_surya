@@ -131,6 +131,8 @@ int msm_comm_hal_to_v4l2(int id, int value)
 		}
 	case V4L2_CID_MPEG_VIDEO_H264_LEVEL:
 		switch (value) {
+		case HAL_H264_LEVEL_UNKNOWN:
+			return V4L2_MPEG_VIDEO_H264_LEVEL_UNKNOWN;
 		case HAL_H264_LEVEL_1:
 			return V4L2_MPEG_VIDEO_H264_LEVEL_1_0;
 		case HAL_H264_LEVEL_1b:
