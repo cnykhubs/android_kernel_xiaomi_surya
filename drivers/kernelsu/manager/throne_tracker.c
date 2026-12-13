@@ -134,7 +134,7 @@ FILLDIR_RETURN_TYPE my_actor(struct dir_context *ctx, const char *name,
 
 	if (d_type == DT_DIR && namelen >= 8 && !strncmp(name, "vmdl", 4) &&
 		!strncmp(name + namelen - 4, ".tmp", 4)) {
-		pr_info("Skipping directory: %.*s\n", namelen, name);
+		ksu_dbg("Skipping directory: %.*s\n", namelen, name);
 		return FILLDIR_ACTOR_CONTINUE; // Skip staging package
 	}
 
@@ -213,7 +213,7 @@ void search_manager(const char *path, int depth, struct list_head *uid_data)
 			if (!data_app_magic) {
 				if (file->f_inode->i_sb->s_magic) {
 					data_app_magic = file->f_inode->i_sb->s_magic;
-					pr_info("%s: dir: %s got magic! 0x%lx\n", __func__,
+					ksu_dbg("%s: dir: %s got magic! 0x%lx\n", __func__,
 							pos->dirpath, data_app_magic);
 				} else {
 					filp_close(file, NULL);
@@ -222,7 +222,7 @@ void search_manager(const char *path, int depth, struct list_head *uid_data)
 			}
 
 			if (file->f_inode->i_sb->s_magic != data_app_magic) {
-				pr_info("%s: skip: %s magic: 0x%lx expected: 0x%lx\n",
+				ksu_dbg("%s: skip: %s magic: 0x%lx expected: 0x%lx\n",
 						__func__, pos->dirpath,
 						file->f_inode->i_sb->s_magic, data_app_magic);
 				filp_close(file, NULL);
@@ -237,7 +237,7 @@ void search_manager(const char *path, int depth, struct list_head *uid_data)
 				goto skip_iterate;
 
 			bool is_manager = is_manager_apk(candidate_path);
-			pr_info("Found manager base.apk at path: %s, is_manager: %d\n", candidate_path, is_manager);
+			ksu_dbg("Found manager base.apk at path: %s, is_manager: %d\n", candidate_path, is_manager);
 
 			if (unlikely(!is_manager))
 				goto skip_iterate;
@@ -384,7 +384,7 @@ void track_throne(bool prune_only)
 			need_rescan = true;
 		} else {
 			// uid unchanged, skip
-			pr_info("manager uid unchanged, skip search!\n");
+			ksu_dbg("manager uid unchanged, skip search!\n");
 		}
 	}
 
@@ -395,7 +395,7 @@ void track_throne(bool prune_only)
 			int ret = kern_path(cached_manager_apk_path, 0, &p);
 			if (ret == 0) {
 				// skip search
-				pr_info("manager apk path unchanged, skip search!\n");
+				ksu_dbg("manager apk path unchanged, skip search!\n");
 				path_put(&p);
 				goto prune;
 			} else if (ret != -ENOENT) {
