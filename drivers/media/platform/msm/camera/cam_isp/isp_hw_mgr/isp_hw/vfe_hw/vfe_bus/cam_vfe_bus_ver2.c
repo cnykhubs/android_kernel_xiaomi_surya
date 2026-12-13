@@ -1089,8 +1089,8 @@ static int cam_vfe_bus_acquire_wm(
 		CAM_DBG(CAM_ISP, "before width %d", rsrc_data->width);
 		align_width = ALIGNUP(rsrc_data->width, 16);
 		if (align_width != rsrc_data->width) {
-			CAM_WARN(CAM_ISP,
-				"Override width %u with expected %u",
+			CAM_DBG(CAM_ISP,
+				"Align DS width %u to %u",
 				rsrc_data->width, align_width);
 			rsrc_data->width = align_width;
 		}
@@ -3088,19 +3088,16 @@ static int cam_vfe_bus_update_wm(void *priv, void *cmd_args,
 
 		/* For initial configuration program all bus registers */
 		val = io_cfg->planes[i].plane_stride;
-		CAM_DBG(CAM_ISP, "before stride %d", val);
-		val = ALIGNUP(val, 16);
-		if (val != io_cfg->planes[i].plane_stride &&
-			val != wm_data->stride)
-			CAM_WARN(CAM_ISP,
-				"Warning stride %u expected %u",
-				io_cfg->planes[i].plane_stride,
-				val);
-
+		/* DS width is padded independently of the userspace plane pitch.
+		 * Cache the pitch actually programmed and used for frame_inc.
+		 * RDI stride is fixed when the write master starts.
+		 */
 		if (wm_data->index >= 3) {
+			if (val != wm_data->stride && val != ALIGNUP(val, 16))
+				CAM_WARN(CAM_ISP, "WM %u unaligned stride %u width %u",
+					wm_data->index, val, wm_data->width);
 			CAM_VFE_ADD_REG_VAL_PAIR(reg_val_pair, j,
-				wm_data->hw_regs->stride,
-				io_cfg->planes[i].plane_stride);
+				wm_data->hw_regs->stride, val);
 			wm_data->stride = val;
 			CAM_DBG(CAM_ISP, "WM %d image stride 0x%x",
 				wm_data->index, reg_val_pair[j-1]);
