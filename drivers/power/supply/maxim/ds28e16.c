@@ -1144,9 +1144,6 @@ static enum power_supply_property verify_props[] = {
 	POWER_SUPPLY_PROP_PAGENUMBER,
 	POWER_SUPPLY_PROP_PAGEDATA,
 	POWER_SUPPLY_PROP_AUTHEN_RESULT,
-	POWER_SUPPLY_PROP_SESSION_SEED,
-	POWER_SUPPLY_PROP_S_SECRET,
-	POWER_SUPPLY_PROP_CHALLENGE,
 	POWER_SUPPLY_PROP_AUTH_ANON,
 	POWER_SUPPLY_PROP_AUTH_BDCONST,
 	POWER_SUPPLY_PROP_PAGE0_DATA,
@@ -1162,6 +1159,16 @@ static int verify_get_property(struct power_supply *psy, enum power_supply_prope
 	unsigned char buf[50];
 
 	switch (psp) {
+	case POWER_SUPPLY_PROP_ONLINE:
+		/* The verifier is not a source of system power. */
+		val->intval = 0;
+		break;
+	case POWER_SUPPLY_PROP_AUTH_ANON:
+		val->intval = auth_ANON;
+		break;
+	case POWER_SUPPLY_PROP_AUTH_BDCONST:
+		val->intval = auth_BDCONST;
+		break;
 	case POWER_SUPPLY_PROP_VERIFY_MODEL_NAME:
 		ret = ds28el16_Read_RomID_retry(mi_romid);
 		if (ret == DS_TRUE)
@@ -1182,9 +1189,9 @@ static int verify_get_property(struct power_supply *psy, enum power_supply_prope
 		break;
 	case POWER_SUPPLY_PROP_ROMID:
 		ret = ds28el16_Read_RomID_retry(mi_romid);
-		memcpy(val->arrayval, mi_romid, 8);
 		if (ret != DS_TRUE)
 			return -EAGAIN;
+		memcpy(val->arrayval, mi_romid, 8);
 		break;
 	case POWER_SUPPLY_PROP_CHIP_OK:
 		ds_dbg("getian---POWER_SUPPLY_PROP_CHIP_OK\n");
@@ -1199,27 +1206,27 @@ static int verify_get_property(struct power_supply *psy, enum power_supply_prope
 		break;
 	case POWER_SUPPLY_PROP_DS_STATUS:
 		ret = ds28el16_get_page_status_retry(buf);
-		memcpy(val->arrayval, buf, 8);
 		if (ret != DS_TRUE)
 			return -EAGAIN;
+		memcpy(val->arrayval, buf, 8);
 		break;
 	case POWER_SUPPLY_PROP_PAGEDATA:
 		ret = ds28el16_get_page_data_retry(pagenumber, buf);
-		memcpy(val->arrayval, buf, 16);
 		if (ret != DS_TRUE)
 			return -EAGAIN;
+		memcpy(val->arrayval, buf, 16);
 		break;
 	case POWER_SUPPLY_PROP_PAGE0_DATA:
 		ret = ds28el16_get_page_data_retry(0, buf);
-		memcpy(val->arrayval, buf, 16);
 		if (ret != DS_TRUE)
 			return -EAGAIN;
+		memcpy(val->arrayval, buf, 16);
 		break;
 	case POWER_SUPPLY_PROP_PAGE1_DATA:
 		ret = ds28el16_get_page_data_retry(1, buf);
-		memcpy(val->arrayval, buf, 16);
 		if (ret != DS_TRUE)
 			return -EAGAIN;
+		memcpy(val->arrayval, buf, 16);
 		break;
 	default:
 		ds_err("unsupported property %d\n", psp);
@@ -1233,30 +1240,10 @@ static int verify_set_property(struct power_supply *psy,
 			       enum power_supply_property prop,
 			       const union power_supply_propval *val)
 {
-	//int ret;
-	//unsigned char buf[50];
-
 	switch (prop) {
 	case POWER_SUPPLY_PROP_PAGENUMBER:
 		pagenumber = val->intval;
 		break;
-/*
-	case POWER_SUPPLY_PROP_PAGEDATA:
-		memcpy(buf, val->arrayval, 16);
-		ret = DS28E16_cmd_writeMemory(pagenumber, buf);
-		if (ret != DS_TRUE)
-			return -EAGAIN;
-		break;
-	case POWER_SUPPLY_PROP_SESSION_SEED:
-		memcpy(session_seed, val->arrayval, 32);
-		break;
-	case POWER_SUPPLY_PROP_S_SECRET:
-		memcpy(S_secret, val->arrayval, 32);
-		break;
-	case POWER_SUPPLY_PROP_CHALLENGE:
-		memcpy(challenge, val->arrayval, 32);
-		break;
-*/
 	case POWER_SUPPLY_PROP_AUTH_ANON:
 		auth_ANON  = val->intval;
 		break;
@@ -1278,10 +1265,6 @@ static int verify_prop_is_writeable(struct power_supply *psy,
 
 	switch (prop) {
 	case POWER_SUPPLY_PROP_PAGENUMBER:
-	case POWER_SUPPLY_PROP_PAGEDATA:
-	case POWER_SUPPLY_PROP_SESSION_SEED:
-	case POWER_SUPPLY_PROP_S_SECRET:
-	case POWER_SUPPLY_PROP_CHALLENGE:
 	case POWER_SUPPLY_PROP_AUTH_ANON:
 	case POWER_SUPPLY_PROP_AUTH_BDCONST:
 		ret = 1;
