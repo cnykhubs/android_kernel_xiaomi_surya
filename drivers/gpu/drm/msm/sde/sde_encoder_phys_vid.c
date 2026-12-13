@@ -11,6 +11,8 @@
  */
 
 #define pr_fmt(fmt)	"[drm:%s:%d] " fmt, __func__, __LINE__
+#include <linux/delay.h>
+#include <linux/ktime.h>
 #include "sde_encoder_phys.h"
 #include "sde_hw_interrupts.h"
 #include "sde_core_irq.h"
@@ -38,7 +40,8 @@
 
 /* Poll time to do recovery during active region */
 #define POLL_TIME_USEC_FOR_LN_CNT 500
-#define MAX_POLL_CNT 10
+#define RECOVERY_MIN_US 17000
+#define RECOVERY_MAX_US 50000
 
 static bool sde_encoder_phys_vid_is_master(
 		struct sde_encoder_phys *phys_enc)
@@ -1304,68 +1307,50 @@ static int sde_encoder_phys_vid_get_line_count(
 static int sde_encoder_phys_vid_wait_for_active(
 			struct sde_encoder_phys *phys_enc)
 {
-	struct drm_display_mode mode;
-	struct sde_encoder_phys_vid *vid_enc;
-	u32 ln_cnt, min_ln_cnt, active_lns_cnt;
-	u32 clk_period, time_of_line;
-	u32 delay, retry = MAX_POLL_CNT;
+	struct sde_encoder_phys_vid *vid_enc = to_sde_encoder_phys_vid(phys_enc);
+	struct drm_display_mode mode = phys_enc->cached_mode;
+	u32 ln_cnt, first, last, timeout_us;
+	ktime_t deadline;
+	u64 frame_us;
 
-	vid_enc =  to_sde_encoder_phys_vid(phys_enc);
-
-	if (!phys_enc->hw_intf || !phys_enc->hw_intf->ops.get_line_count) {
-		SDE_ERROR_VIDENC(vid_enc, "invalid vid_enc params\n");
+	if (!phys_enc->hw_intf || !phys_enc->hw_intf->ops.get_line_count ||
+	    mode.clock <= 0 || mode.htotal <= 0 || mode.vdisplay <= 0 ||
+	    mode.vsync_start < mode.vdisplay || mode.vsync_end < mode.vsync_start ||
+	    mode.vtotal < mode.vsync_end || mode.htotal > U16_MAX ||
+	    mode.vtotal > U16_MAX)
 		return -EINVAL;
-	}
 
-	mode = phys_enc->cached_mode;
-
-	/*
-	 * calculate clk_period as pico second to maintain good
-	 * accuracy with high pclk rate and this number is in 17 bit
-	 * range.
+	/* The line counter starts at VSYNC. Keep a sync-width guard at
+	 * the leading edge, but never extend the window into front porch.
 	 */
-	clk_period = DIV_ROUND_UP_ULL(1000000000, mode.clock);
-	if (!clk_period) {
-		SDE_ERROR_VIDENC(vid_enc, "Unable to calculate clock period\n");
+	first = mode.vtotal - mode.vsync_start;
+	last = first + mode.vdisplay;
+	first += mode.vsync_end - mode.vsync_start;
+	if (first >= last)
 		return -EINVAL;
-	}
 
-	min_ln_cnt = (mode.vtotal - mode.vsync_start) +
-		(mode.vsync_end - mode.vsync_start);
-	active_lns_cnt = mode.vdisplay;
-	time_of_line = mode.htotal * clk_period;
-
-	/* delay in micro seconds */
-	delay = (time_of_line * (min_ln_cnt +
-		(mode.vsync_start - mode.vdisplay))) / 1000000;
-
-	/*
-	 * Wait for max delay before
-	 * polling to check active region
+	/* DSI recovery runs on the error workqueue. A fixed 5 ms poll can
+	 * expire entirely in the extended front porch of a 120 -> 60 Hz
+	 * transition. Cover a frame even when cached_mode still says 120 Hz.
 	 */
-	if (delay > POLL_TIME_USEC_FOR_LN_CNT)
-		delay = POLL_TIME_USEC_FOR_LN_CNT;
-
-	while (retry) {
-		ln_cnt = phys_enc->hw_intf->ops.get_line_count(
-				phys_enc->hw_intf);
-
-		if ((ln_cnt >= min_ln_cnt) &&
-			(ln_cnt < (active_lns_cnt + min_ln_cnt))) {
-			SDE_DEBUG_VIDENC(vid_enc,
-					"Needed lines left line_cnt=%d\n",
-					ln_cnt);
+	frame_us = DIV_ROUND_UP_ULL((u64)mode.htotal * mode.vtotal * 1000,
+				    mode.clock);
+	timeout_us = clamp_t(u64, frame_us + POLL_TIME_USEC_FOR_LN_CNT,
+			     RECOVERY_MIN_US, RECOVERY_MAX_US);
+	deadline = ktime_add_us(ktime_get(), timeout_us);
+	for (;;) {
+		ln_cnt = phys_enc->hw_intf->ops.get_line_count(phys_enc->hw_intf);
+		if (ln_cnt >= first && ln_cnt < last)
 			return 0;
-		}
-
-		SDE_ERROR_VIDENC(vid_enc, "line count is less. line_cnt = %d\n",
-				ln_cnt);
-		/* Add delay so that line count is in active region */
-		udelay(delay);
-		retry--;
+		if (ktime_compare(ktime_get(), deadline) >= 0)
+			break;
+		usleep_range(POLL_TIME_USEC_FOR_LN_CNT / 2,
+			     POLL_TIME_USEC_FOR_LN_CNT);
 	}
 
-	return -EINVAL;
+	SDE_ERROR_VIDENC(vid_enc, "active region timeout: line=%u range=[%u,%u)\n",
+			 ln_cnt, first, last);
+	return -ETIMEDOUT;
 }
 
 static void sde_encoder_phys_vid_init_ops(struct sde_encoder_phys_ops *ops)

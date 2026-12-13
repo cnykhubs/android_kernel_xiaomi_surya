@@ -6957,23 +6957,23 @@ static void dsi_display_handle_fifo_overflow(struct work_struct *work)
 	u32 version = 0;
 
 	display = container_of(work, struct dsi_display, fifo_overflow_work);
-	if (!display || !display->panel ||
+	if (!display->panel ||
 	    (display->panel->panel_mode != DSI_OP_VIDEO_MODE) ||
 	    atomic_read(&display->panel->esd_recovery_pending)) {
 		pr_debug("Invalid recovery use case\n");
-		return;
+		goto done;
 	}
 
 	mutex_lock(&display->display_lock);
 
-	if (!_dsi_display_validate_host_state(display)) {
-		mutex_unlock(&display->display_lock);
-		return;
-	}
+	if (!_dsi_display_validate_host_state(display))
+		goto unlock;
 
 	pr_debug("handle DSI FIFO overflow error\n");
-	dsi_display_clk_ctrl(display->dsi_clk_handle,
-			DSI_ALL_CLKS, DSI_CLK_ON);
+	rc = dsi_display_clk_ctrl(display->dsi_clk_handle,
+				  DSI_ALL_CLKS, DSI_CLK_ON);
+	if (rc)
+		goto unlock;
 
 	/*
 	 * below recovery sequence is not applicable to
@@ -7017,7 +7017,10 @@ static void dsi_display_handle_fifo_overflow(struct work_struct *work)
 end:
 	dsi_display_clk_ctrl(display->dsi_clk_handle,
 			DSI_ALL_CLKS, DSI_CLK_OFF);
+unlock:
 	mutex_unlock(&display->display_lock);
+done:
+	atomic_set(&display->fifo_overflow_pending, 0);
 }
 
 static void dsi_display_handle_lp_rx_timeout(struct work_struct *work)
@@ -7114,7 +7117,11 @@ static int dsi_display_cb_error_handler(void *data,
 		queue_work(display->err_workq, &display->fifo_underflow_work);
 		break;
 	case DSI_FIFO_OVERFLOW:
-		queue_work(display->err_workq, &display->fifo_overflow_work);
+		/* queue_work alone can queue a second lane reset while the
+		 * first recovery is still waiting for active scanout.
+		 */
+		if (!atomic_cmpxchg(&display->fifo_overflow_pending, 0, 1))
+			queue_work(display->err_workq, &display->fifo_overflow_work);
 		break;
 	case DSI_LP_Rx_TIMEOUT:
 		queue_work(display->err_workq, &display->lp_rx_timeout_work);
@@ -7144,6 +7151,7 @@ static void dsi_display_register_error_handler(struct dsi_display *display)
 
 	INIT_WORK(&display->fifo_underflow_work,
 				dsi_display_handle_fifo_underflow);
+	atomic_set(&display->fifo_overflow_pending, 0);
 	INIT_WORK(&display->fifo_overflow_work,
 				dsi_display_handle_fifo_overflow);
 	INIT_WORK(&display->lp_rx_timeout_work,
