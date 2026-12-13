@@ -4245,9 +4245,15 @@ static int smb5_probe(struct platform_device *pdev)
 	}
 #endif
 
+	/* Initial USB status can cast CHG_AWAKE_VOTER during probe. */
+	rc = device_init_wakeup(chg->dev, true);
+	if (rc < 0)
+		return rc;
+
 	rc = smblib_init(chg);
 	if (rc < 0) {
 		pr_err("Smblib_init failed rc=%d\n", rc);
+		device_init_wakeup(chg->dev, false);
 		return rc;
 	}
 
@@ -4403,7 +4409,6 @@ static int smb5_probe(struct platform_device *pdev)
 	}
 	#endif
 
-	device_init_wakeup(chg->dev, true);
 	schedule_delayed_work(&chg->reg_work, 30 * HZ);
 	lct_therm_lvl_reserved.intval= 0;
 	lct_therm_level.intval= 0;
@@ -4430,6 +4435,7 @@ cleanup:
 		gpio_free(chg->switch_sel_gpio);
 #endif
 	smblib_deinit(chg);
+	device_init_wakeup(chg->dev, false);
 	platform_set_drvdata(pdev, NULL);
 
 	return rc;
@@ -4461,6 +4467,7 @@ static int smb5_remove(struct platform_device *pdev)
 		gpio_free(chg->switch_sel_gpio);
 #endif
 	smblib_deinit(chg);
+	device_init_wakeup(chg->dev, false);
 	platform_set_drvdata(pdev, NULL);
 	return 0;
 }
