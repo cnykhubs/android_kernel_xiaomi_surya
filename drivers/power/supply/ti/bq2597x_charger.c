@@ -36,7 +36,7 @@
 #include <linux/math64.h>
 
 #include "bq25970_reg.h"
-/*#include "bq2597x.h"*/
+#include "bq2597x_status.h"
 
 enum {
 	ADC_IBUS,
@@ -233,6 +233,7 @@ struct bq2597x {
 	bool vbus_present;
 
 	bool usb_present;
+	bool conv_ocp;
 	bool charge_enabled;	/* Register bit status */
 
 	/* ADC reading */
@@ -1821,7 +1822,9 @@ static int bq2597x_charger_get_property(struct power_supply *psy,
 
 	switch (psp) {
 	case POWER_SUPPLY_PROP_CHARGING_ENABLED:
-		bq2597x_check_charge_enabled(bq, &bq->charge_enabled);
+		ret = bq2597x_check_charge_enabled(bq, &bq->charge_enabled);
+		if (ret)
+			return ret;
 		val->intval = bq->charge_enabled;
 		break;
 	case POWER_SUPPLY_PROP_STATUS:
@@ -1844,8 +1847,9 @@ static int bq2597x_charger_get_property(struct power_supply *psy,
 		break;
 	case POWER_SUPPLY_PROP_TI_BATTERY_VOLTAGE:
 		ret = bq2597x_get_adc_data(bq, ADC_VBAT, &result);
-		if (!ret)
-			bq->vbat_volt = result;
+		if (ret)
+			return ret;
+		bq->vbat_volt = result;
 
 		val->intval = bq->vbat_volt;
 		break;
@@ -1865,15 +1869,17 @@ static int bq2597x_charger_get_property(struct power_supply *psy,
 		break;
 	case POWER_SUPPLY_PROP_TI_BUS_VOLTAGE:
 		ret = bq2597x_get_adc_data(bq, ADC_VBUS, &result);
-		if (!ret)
-			bq->vbus_volt = result;
+		if (ret)
+			return ret;
+		bq->vbus_volt = result;
 
 		val->intval = bq->vbus_volt;
 		break;
 	case POWER_SUPPLY_PROP_TI_BUS_CURRENT:
 		ret = bq2597x_get_adc_data(bq, ADC_IBUS, &result);
-		if (!ret)
-			bq->ibus_curr = result;
+		if (ret)
+			return ret;
+		bq->ibus_curr = result;
 
 		val->intval = bq->ibus_curr;
 		break;
@@ -1908,6 +1914,7 @@ static int bq2597x_charger_get_property(struct power_supply *psy,
 	case POWER_SUPPLY_PROP_TI_FAULT_STATUS:
 		bq2597x_check_fault_status(bq);
 
+		mutex_lock(&bq->data_lock);
 		val->intval = ((bq->bat_ovp_fault << BAT_OVP_FAULT_SHIFT)
 			| (bq->bat_ocp_fault << BAT_OCP_FAULT_SHIFT)
 			| (bq->bus_ovp_fault << BUS_OVP_FAULT_SHIFT)
@@ -1915,6 +1922,9 @@ static int bq2597x_charger_get_property(struct power_supply *psy,
 			| (bq->bat_therm_fault << BAT_THERM_FAULT_SHIFT)
 			| (bq->bus_therm_fault << BUS_THERM_FAULT_SHIFT)
 			| (bq->die_therm_fault << DIE_THERM_FAULT_SHIFT));
+		if (bq->conv_ocp)
+			val->intval |= TI_FAULT_CONV_OCP;
+		mutex_unlock(&bq->data_lock);
 		break;
 
 	case POWER_SUPPLY_PROP_TI_REG_STATUS:
@@ -1951,11 +1961,21 @@ static int bq2597x_charger_set_property(struct power_supply *psy,
 				       const union power_supply_propval *val)
 {
 	struct bq2597x *bq = power_supply_get_drvdata(psy);
+	int ret;
 
 	switch (prop) {
 	case POWER_SUPPLY_PROP_CHARGING_ENABLED:
-		bq2597x_enable_charge(bq, val->intval);
-		bq2597x_check_charge_enabled(bq, &bq->charge_enabled);
+		/* Keep an IRQ-observed trip visible until a new enable cycle. */
+		mutex_lock(&bq->data_lock);
+		ret = bq2597x_enable_charge(bq, val->intval);
+		if (!ret && val->intval)
+			bq->conv_ocp = false;
+		mutex_unlock(&bq->data_lock);
+		if (ret)
+			return ret;
+		ret = bq2597x_check_charge_enabled(bq, &bq->charge_enabled);
+		if (ret)
+			return ret;
 		bq_info("POWER_SUPPLY_PROP_CHARGING_ENABLED: %s\n",
 				val->intval ? "enable" : "disable");
 		break;
@@ -2083,8 +2103,10 @@ static void bq2597x_check_alarm_status(struct bq2597x *bq)
 		bq_err("Reg[08]BUS_UCPOVP = 0x%02X\n", stat);
 
 	ret = bq2597x_read_byte(bq, BQ2597X_REG_0A, &stat);
-	if (!ret && (stat & 0x02))
+	if (!ret && (stat & BQ2597X_CONV_OCP_FLAG_MASK)) {
+		bq->conv_ocp = true;
 		bq_err("Reg[0A]CONV_OCP = 0x%02X\n", stat);
+	}
 
 	mutex_unlock(&bq->data_lock);
 }
@@ -2419,11 +2441,10 @@ static int bq2597x_suspend(struct device *dev)
 {
 	struct i2c_client *client = to_i2c_client(dev);
 	struct bq2597x *bq = i2c_get_clientdata(client);
-	int bq_charge_awake = 0;
-	bq_charge_awake = get_charge_awake_state(bq);
-	if(!!bq_charge_awake){
-		return -16;
-	}
+
+	/* Keep ADC and interrupt handling live while charging needs them. */
+	if (get_charge_awake_state(bq))
+		return -EBUSY;
 
 	mutex_lock(&bq->irq_complete);
 	bq->resume_completed = false;
