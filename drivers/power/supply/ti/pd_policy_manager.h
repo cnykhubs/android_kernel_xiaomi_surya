@@ -118,6 +118,7 @@ struct cp_device {
 	bool vbus_pres;
 
 	/* alarm/fault status */
+	bool conv_ocp;
 	bool bat_ovp_fault;
 	bool bat_ocp_fault;
 	bool bus_ovp_fault;
@@ -160,6 +161,11 @@ struct usbpd_pm {
 	struct device *dev;
 
 	enum pm_state state;
+	unsigned int pps_busy;
+	unsigned int tune_retries;
+	bool stop_sw;
+	bool recover;
+	bool cp_valid;
 
 	struct cp_device cp;
 	struct cp_device cp_sec;
