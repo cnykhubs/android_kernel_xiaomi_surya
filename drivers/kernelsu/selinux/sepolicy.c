@@ -243,6 +243,19 @@ static bool remove_avtab_node(struct policydb *db, struct avtab_node *node)
     return false;
 }
 
+/* SELinux self is relative to a concrete source. Never substitute an
+ * attribute or wildcard: that would grant access between distinct types.
+ */
+static struct type_datum *resolve_rule_target(struct policydb *db,
+                                              struct type_datum *src,
+                                              const char *target)
+{
+    if (!strcmp(target, "self"))
+        return src && !src->attribute ? src : NULL;
+
+    return symtab_search(&db->p_types, target);
+}
+
 static bool add_rule(struct policydb *db, const char *s, const char *t,
                      const char *c, const char *p, int effect, bool invert)
 {
@@ -259,7 +272,7 @@ static bool add_rule(struct policydb *db, const char *s, const char *t,
     }
 
     if (t) {
-        tgt = symtab_search(&db->p_types, t);
+        tgt = resolve_rule_target(db, src, t);
         if (tgt == NULL) {
             pr_info("target type %s does not exist\n", t);
             return false;
@@ -483,7 +496,7 @@ static bool add_xperm_rule(struct policydb *db, const char *s, const char *t,
     }
 
     if (t) {
-        tgt = symtab_search(&db->p_types, t);
+        tgt = resolve_rule_target(db, src, t);
         if (tgt == NULL) {
             pr_info("target type %s does not exist\n", t);
             return false;
