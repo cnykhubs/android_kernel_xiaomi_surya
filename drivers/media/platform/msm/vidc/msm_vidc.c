@@ -141,7 +141,8 @@ int msm_vidc_query_ctrl(void *instance, struct v4l2_queryctrl *ctrl)
 	struct msm_vidc_inst *inst = instance;
 	struct hal_profile_level_supported *prof_lev_supp;
 	struct hal_profile_level *prof_lev;
-	int rc = 0, i = 0, profile_mask = 0, v4l2_prof_value = 0, max_level = 0;
+	int rc = 0, i = 0, v4l2_prof_value = 0, max_level = 0;
+	u32 profile_mask = 0;
 
 	if (!inst || !ctrl)
 		return -EINVAL;
@@ -196,14 +197,15 @@ int msm_vidc_query_ctrl(void *instance, struct v4l2_queryctrl *ctrl)
 	case V4L2_CID_MPEG_VIDC_VIDEO_VP9_PROFILE:
 	{
 		prof_lev_supp = &inst->capability.profile_level;
+		if (!prof_lev_supp->profile_count ||
+		    prof_lev_supp->profile_count > ARRAY_SIZE(prof_lev_supp->profile_level))
+			return -EINVAL;
 		for (i = 0; i < prof_lev_supp->profile_count; i++) {
 			v4l2_prof_value = msm_comm_hal_to_v4l2(ctrl->id,
 				prof_lev_supp->profile_level[i].profile);
-			if (v4l2_prof_value == -EINVAL) {
-				dprintk(VIDC_WARN, "Invalid profile");
-				rc = -EINVAL;
-			}
-			profile_mask |= (1 << v4l2_prof_value);
+			if (v4l2_prof_value < 0 || v4l2_prof_value >= 32)
+				return -EINVAL;
+			profile_mask |= BIT(v4l2_prof_value);
 		}
 		ctrl->flags = profile_mask;
 		break;
@@ -215,6 +217,9 @@ int msm_vidc_query_ctrl(void *instance, struct v4l2_queryctrl *ctrl)
 	case V4L2_CID_MPEG_VIDC_VIDEO_VP9_LEVEL:
 	{
 		prof_lev_supp = &inst->capability.profile_level;
+		if (!prof_lev_supp->profile_count ||
+		    prof_lev_supp->profile_count > ARRAY_SIZE(prof_lev_supp->profile_level))
+			return -EINVAL;
 		for (i = 0; i < prof_lev_supp->profile_count; i++) {
 			prof_lev = &prof_lev_supp->profile_level[i];
 			if (max_level < prof_lev->level)
@@ -1931,8 +1936,9 @@ void *msm_vidc_open(int core_id, int session_type)
 	inst->bit_depth = MSM_VIDC_BIT_DEPTH_8;
 	inst->pic_struct = MSM_VIDC_PIC_STRUCT_PROGRESSIVE;
 	inst->colour_space = MSM_VIDC_BT601_6_525;
-	inst->profile = V4L2_MPEG_VIDEO_H264_PROFILE_BASELINE;
-	inst->level = V4L2_MPEG_VIDEO_H264_LEVEL_1_0;
+	/* try_get_ctrl converts these HAL values to V4L2 menu indices. */
+	inst->profile = HAL_H264_PROFILE_BASELINE;
+	inst->level = HAL_H264_LEVEL_1;
 	inst->entropy_mode = V4L2_MPEG_VIDEO_H264_ENTROPY_MODE_CAVLC;
 	inst->max_filled_length = 0;
 	for (i = SESSION_MSG_INDEX(SESSION_MSG_START);
