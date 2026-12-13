@@ -34,6 +34,8 @@ struct binder_transaction;
  * @free:               %true if buffer is free
  * @allow_user_free:    %true if user is allowed to free buffer
  * @async_transaction:  %true if buffer is in use for an async txn
+ * @sender_tgid:        process that allocated this buffer
+ * @oneway_spam_suspect: flag the completion of this async transaction
  * @debug_id:           unique ID for debugging
  * @transaction:        pointer to associated struct binder_transaction
  * @target_node:        struct binder_node associated with this buffer
@@ -52,6 +54,8 @@ struct binder_buffer {
 	unsigned allow_user_free:1;
 	unsigned async_transaction:1;
 	unsigned debug_id:29;
+	pid_t sender_tgid;
+	bool oneway_spam_suspect;
 
 	struct binder_transaction *transaction;
 
@@ -86,6 +90,7 @@ struct binder_lru_page {
  * @free_buffers:       rb tree of buffers available for allocation
  *                      sorted by size
  * @allocated_buffers:  rb tree of allocated buffers sorted by address
+ * @oneway_spam_detected: already signaled this low-space episode
  * @free_async_space:   VA space available for async buffers. This is
  *                      initialized at mmap time to 1/2 the full VA space
  * @pages:              array of binder_lru_page
@@ -112,6 +117,7 @@ struct binder_alloc {
 	uint32_t buffer_free;
 	int pid;
 	size_t pages_high;
+	bool oneway_spam_detected;
 };
 
 #ifdef CONFIG_ANDROID_BINDER_IPC_SELFTEST
