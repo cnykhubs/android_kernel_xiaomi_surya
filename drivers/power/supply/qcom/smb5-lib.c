@@ -2687,12 +2687,8 @@ int smblib_get_prop_charging_enabled(struct smb_charger *chg,
 int smblib_get_prop_battery_charging_limited(struct smb_charger *chg,
 					union power_supply_propval *val)
 {
-	if (chg->real_charger_type == POWER_SUPPLY_TYPE_USB_HVDCP_3)
-		val->intval = (get_client_vote(chg->usb_icl_votable, MAIN_CHG_VOTER)
-				== QC3_CHARGER_ICL);
-	else
-		val->intval = (get_client_vote(chg->usb_icl_votable, MAIN_CHG_VOTER)
-				== MAIN_CHARGER_ICL);
+	val->intval = is_client_vote_enabled(chg->usb_icl_votable,
+					     MAIN_CHG_VOTER);
 	return 0;
 }
 

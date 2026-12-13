@@ -163,6 +163,7 @@ struct usbpd_pm {
 	enum pm_state state;
 	unsigned int pps_busy;
 	unsigned int tune_retries;
+	unsigned int settle_samples;
 	bool stop_sw;
 	bool recover;
 	bool cp_valid;

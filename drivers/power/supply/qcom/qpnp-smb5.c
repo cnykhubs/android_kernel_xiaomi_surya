@@ -2225,18 +2225,18 @@ static int smb5_batt_set_prop(struct power_supply *psy,
 		break;
 	case POWER_SUPPLY_PROP_BATTERY_CHARGING_LIMITED:
 		if (chg->use_bq_pump) {
-			if (val->intval == 0) {
-				vote(chg->usb_icl_votable, MAIN_CHG_VOTER,
-							false, MAIN_CHARGER_ICL);
-			} else {
-				if (chg->real_charger_type == POWER_SUPPLY_TYPE_USB_HVDCP_3)
-					vote(chg->usb_icl_votable, MAIN_CHG_VOTER,
-								true, QC3_CHARGER_ICL);
-				else
-					vote(chg->usb_icl_votable, MAIN_CHG_VOTER,
-								true, MAIN_CHARGER_ICL);
-			}
-			rerun_election(chg->usb_icl_votable);
+			int icl = MAIN_CHARGER_ICL;
+
+			/* Reduce switch input load during PPS voltage tuning. */
+			if (chg->real_charger_type == POWER_SUPPLY_TYPE_USB_HVDCP_3)
+				icl = QC3_CHARGER_ICL;
+			else if (chg->pd_active == POWER_SUPPLY_PD_PPS_ACTIVE)
+				icl = PPS_ENTRY_ICL_UA;
+
+			rc = vote(chg->usb_icl_votable, MAIN_CHG_VOTER,
+				  !!val->intval, icl);
+			if (!rc)
+				rc = rerun_election(chg->usb_icl_votable);
 		}
 		break;
 #ifdef CONFIG_REVERSE_CHARGE
