@@ -1,13 +1,33 @@
 # Surya MIUI Camera — experimental KernelSU Next app layer
 
 This is a local packager, **not** a flashable module, ROM build or kernel patch.
-Its only intended input is a trusted checkout or source ZIP from
+`build.py` expects a trusted checkout or source ZIP from
 [Android-Dumps/poco/surya](https://gitlab.com/Android-Dumps/poco/surya), with
 actual files rather than Git LFS pointers. It does not download anything.
 No Xiaomi binaries are included. Use a single firmware revision. The device
 and manifest markers are sanity checks, not verification of the source or APK signature.
 
-## Build
+## Recovery ZIP on a remote runtime (slow connections)
+
+Open `Surya_MIUI_Camera.ipynb` in Google Colab and run all cells in a fresh
+hosted CPU runtime. It includes the two Python scripts, so no repository clone
+or ROM upload is needed. Do not use a local runtime if bandwidth is limited.
+The runtime downloads Xiaomi's full V14.0.2.0.SJGMIXM Android 12 recovery
+ZIP and checks the MD5 listed for `surya_global` in the
+[firmware metadata](https://github.com/XiaomiFirmwareUpdater/miui-updates-tracker/blob/master/data/latest.yml).
+MD5 is an integrity check, not a signature. The notebook does not access Drive.
+Only the resulting test module is offered to the browser. If automatic download
+is blocked, download the `Surya-MiuiCamera-...-KSU-test.zip` file from the
+Colab Files pane. Delete the runtime after downloading.
+
+Alternatively on Linux with Python 3, `brotli`, `e2fsprogs` and at least 12 GiB
+free, run `python3 recovery.py` from this folder. It reuses an existing matching
+ROM in the working directory. Supports full block OTAs with ext4 partitions
+and `new.dat` or `new.dat.br`, not incremental OTAs, EROFS or `payload.bin`.
+This tool was tested on synthetic archives, not the stock ROM or hardware.
+Never flash the recovery ROM to install this module.
+
+## Build from an unpacked dump
 
 Run with Python 3.9+ on a computer or in Termux (no root needed). Example in
 Termux after `pkg install python` and `termux-setup-storage`:
