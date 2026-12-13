@@ -2531,11 +2531,8 @@ done:
 int smblib_get_prop_batt_awake(struct smb_charger *chg,
 				union power_supply_propval *val)
 {
-	int rc = 0;
-	int effective_awake_state;
-	effective_awake_state = get_effective_result_locked(chg->awake_votable);
-	val->intval = effective_awake_state;
-	return rc;
+	val->intval = get_effective_result(chg->awake_votable);
+	return 0;
 }
 
 int smblib_get_prop_system_temp_level(struct smb_charger *chg,
@@ -6209,18 +6206,18 @@ static int smblib_get_effective_fcc_val(struct smb_charger *chg)
 static int check_reduce_fcc_condition(struct smb_charger *chg)
 {
 	union power_supply_propval val = {0, };
+	struct power_supply *bq;
 	int rc, ibat = 0;
 	int effective_fcc = 0;
 
-	if (!chg->cp_psy) {
-		chg->cp_psy = power_supply_get_by_name("bq2597x-standalone");
-		if (!chg->cp_psy)
-			pr_err("cp_psy not found\n");
-			return 0;
-	}
+	/* cp_psy is reserved for the Qualcomm charge_pump_master ABI. */
+	bq = power_supply_get_by_name("bq2597x-standalone");
+	if (!bq)
+		return 0;
 
-	rc = power_supply_get_property(chg->cp_psy,
-				POWER_SUPPLY_PROP_CHARGING_ENABLED, &val);
+	rc = power_supply_get_property(bq, POWER_SUPPLY_PROP_CHARGING_ENABLED,
+				       &val);
+	power_supply_put(bq);
 	if (rc < 0) {
 		pr_err("Error in getting cp charge enable, rc=%d\n", rc);
 		return 0;
