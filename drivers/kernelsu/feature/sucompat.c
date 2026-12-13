@@ -190,7 +190,7 @@ static long ksu_handle_execve_sucompat_common(const char __user **filename_user,
 
 	ksu_compat_sulog('x');
 
-    pr_info("sys_execve su found\n");
+    ksu_dbg("sys_execve su found\n");
 	pending_sucompat = ksu_sulog_capture_sucompat(*filename_user, argv_user, GFP_KERNEL);
     *filename_user = ksud_user_path();
 
@@ -270,7 +270,7 @@ int ksu_handle_execveat_sucompat(int *fd, struct filename **filename_ptr,
 	if (likely(memcmp(filename->name, su, sizeof(su))))
 		return 0;
 
-	pr_info("do_execveat_common su found\n");
+	ksu_dbg("do_execveat_common su found\n");
 
 	pending_root = ksu_sulog_capture_root_execve_kern(filename->name, sucompat_argv, GFP_KERNEL);
 
