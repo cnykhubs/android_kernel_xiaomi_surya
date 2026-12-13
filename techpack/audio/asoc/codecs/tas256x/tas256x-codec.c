@@ -248,7 +248,7 @@ static int tas256xiv_get(struct snd_kcontrol *kcontrol,
 		tas256x_iv_sense_enable_get(p_tas256x, channel_left);
 	p_tas256x->iv_enable = ucontrol->value.integer.value[0];
 
-	dev_info(p_tas256x->dev, "p_tas256x->iv_enable %d\n",
+	dev_dbg(p_tas256x->dev, "p_tas256x->iv_enable %d\n",
 		p_tas256x->iv_enable);
 
 	return 0;
@@ -392,7 +392,7 @@ static int tas256x_set_power_state(struct tas256x_priv *p_tas256x,
 
 	if ((p_tas256x->mb_mute) && (state == TAS256X_POWER_ACTIVE))
 		state = TAS256X_POWER_MUTE;
-	dev_info(p_tas256x->dev, "set power state: %d\n", state);
+	dev_dbg(p_tas256x->dev, "set power state: %d\n", state);
 
 	switch (state) {
 	case TAS256X_POWER_ACTIVE:
@@ -437,7 +437,7 @@ static int tas256x_set_power_state(struct tas256x_priv *p_tas256x,
 #ifdef CONFIG_TAS256X_REGBIN_PARSER
 		tas256x_select_cfg_blk(p_tas256x, p_tas256x->profile_cfg_id,
 			TAS256X_BIN_BLK_PRE_SHUTDOWN);
-		dev_info(p_tas256x->dev, "IRQ reg is: %s tas256x_select_cfg_blk %d\n",
+		dev_dbg(p_tas256x->dev, "IRQ reg is: %s tas256x_select_cfg_blk %d\n",
 			__func__, __LINE__);
 
 #endif
@@ -470,7 +470,7 @@ static int tas256x_set_power_state(struct tas256x_priv *p_tas256x,
 #ifdef CONFIG_TAS256X_REGBIN_PARSER
 		tas256x_select_cfg_blk(p_tas256x, p_tas256x->profile_cfg_id,
 			TAS256X_BIN_BLK_POST_SHUTDOWN);
-		dev_info(p_tas256x->dev, "IRQ reg is: %s tas256x_select_cfg_blk %d\n",
+		dev_dbg(p_tas256x->dev, "IRQ reg is: %s tas256x_select_cfg_blk %d\n",
 			__func__, __LINE__);
 
 #endif
@@ -501,10 +501,10 @@ static int tas256x_dac_event(struct snd_soc_dapm_widget *w,
 #endif
 	switch (event) {
 	case SND_SOC_DAPM_POST_PMU:
-		dev_info(p_tas256x->dev, "SND_SOC_DAPM_POST_PMU\n");
+		dev_dbg(p_tas256x->dev, "SND_SOC_DAPM_POST_PMU\n");
 		break;
 	case SND_SOC_DAPM_PRE_PMD:
-		dev_info(p_tas256x->dev, "SND_SOC_DAPM_PRE_PMD\n");
+		dev_dbg(p_tas256x->dev, "SND_SOC_DAPM_PRE_PMD\n");
 		break;
 	}
 
@@ -603,7 +603,7 @@ static int tas256x_set_bitwidth(struct tas256x_priv *p_tas256x,
 {
 	int slot_width_tmp = 16;
 
-	dev_info(p_tas256x->dev, "%s %d\n", __func__, bitwidth);
+	dev_dbg(p_tas256x->dev, "%s %d\n", __func__, bitwidth);
 	switch (bitwidth) {
 	case SNDRV_PCM_FORMAT_S16_LE:
 		p_tas256x->mn_ch_size = 16;
@@ -627,7 +627,7 @@ static int tas256x_set_bitwidth(struct tas256x_priv *p_tas256x,
 		tas256x_iv_bitwidth_config(p_tas256x);
 	}
 
-	dev_info(p_tas256x->dev, "mn_ch_size: %d\n", p_tas256x->mn_ch_size);
+	dev_dbg(p_tas256x->dev, "mn_ch_size: %d\n", p_tas256x->mn_ch_size);
 	p_tas256x->mn_pcm_format = bitwidth;
 
 	return 0;
@@ -759,7 +759,7 @@ static int tas256x_hw_params(struct snd_pcm_substream *substream,
 		goto ret;
 	}
 
-	dev_info(p_tas256x->dev, "%s, stream %s sample rate: %d\n", __func__,
+	dev_dbg(p_tas256x->dev, "%s, stream %s sample rate: %d\n", __func__,
 		(substream->stream == SNDRV_PCM_STREAM_PLAYBACK) ? ("Playback") : ("Capture"),
 		params_rate(params));
 
@@ -795,11 +795,11 @@ static int tas256x_set_fmt(struct tas256x_priv *p_tas256x,
 
 	switch (fmt & SND_SOC_DAIFMT_INV_MASK) {
 	case SND_SOC_DAIFMT_NB_NF:
-		dev_info(p_tas256x->dev, "INV format: NBNF\n");
+		dev_dbg(p_tas256x->dev, "INV format: NBNF\n");
 		asi_cfg_1 = 1; /* Rising */
 		break;
 	case SND_SOC_DAIFMT_IB_NF:
-		dev_info(p_tas256x->dev, "INV format: IBNF\n");
+		dev_dbg(p_tas256x->dev, "INV format: IBNF\n");
 		asi_cfg_1 = 0; /* Faling */
 		break;
 	default:
@@ -1100,7 +1100,7 @@ void tas256x_select_cfg_blk(void* pContext, int profile_conf_id, unsigned char b
 			pTAS256x->ncfgs - 1);
 		goto EXIT;
 	} else {
-		dev_info(pTAS256x->dev, "%s:%u:profile_conf_id = %d\n",
+		dev_dbg(pTAS256x->dev, "%s:%u:profile_conf_id = %d\n",
 			__func__, __LINE__, profile_conf_id);
 	}
 	for (i = 0; i < pTAS256x->ncfgs; i++) {
@@ -1112,8 +1112,8 @@ void tas256x_select_cfg_blk(void* pContext, int profile_conf_id, unsigned char b
 					goto EXIT;
 				}
 				if (block_type != cfg_info[i]->blk_data[j]->block_type) continue;
-				dev_info(pTAS256x->dev, "conf %d\n", i);
-				dev_info(pTAS256x->dev,"\tblock type:%s\t device idx = 0x%02x\n",
+				dev_dbg(pTAS256x->dev, "conf %d\n", i);
+				dev_dbg(pTAS256x->dev,"\tblock type:%s\t device idx = 0x%02x\n",
 					blocktype[cfg_info[i]->blk_data[j]->block_type - 1],
 					cfg_info[i]->blk_data[j]->dev_idx);
 				for (k = 0; k < (int)cfg_info[i]->blk_data[j]->nSublocks; k++) {
