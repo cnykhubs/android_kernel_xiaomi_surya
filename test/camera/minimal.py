@@ -12,7 +12,7 @@ frameworks/av frameworks/native frameworks/base frameworks/hardware frameworks/l
 frameworks/proto_logging frameworks/minikin frameworks/opt/telephony frameworks/opt/net packages/modules
 test/app_compat/csuite test/suite_harness platform_testing test/vts test/mts
 tools/tradefederation tools/asuite sdk frameworks/ex packages/services
-packages/providers/MediaProvider packages/services/Car
+packages/providers/MediaProvider packages/services/Car packages/apps/DocumentsUI
 bionic art libcore libnativehelper dalvik lineage-sdk kernel/configs kernel/prebuilts toolchain/pgo-profiles device/common
 kernel/xiaomi/surya tools/metalava tools/treble tools/extract-utils
 prebuilts/build-tools prebuilts/clang/host/linux-x86 prebuilts/go/linux-x86
