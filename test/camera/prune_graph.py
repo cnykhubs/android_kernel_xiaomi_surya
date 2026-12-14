@@ -10,6 +10,7 @@ from pathlib import Path
 # Explicit allowlist, not a name-based recursive deletion. In particular do not
 # exclude system/tools/aidl/tests: production AIDL modules may reference it.
 EXCLUDED = ('frameworks/base/tests', 'frameworks/base/core/tests',
+            'frameworks/base/packages/SystemUI/accessibility/accessibilitymenu',
             'packages/services/Car/packages')
 ART_TEST = 'art/test'
 
