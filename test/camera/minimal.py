@@ -5,7 +5,8 @@ from pathlib import Path
 
 # Include platform makefiles, native libraries, interfaces, APEX and Go plugins.
 # Leave out CTS, non-Linux tools, unrelated devices, emulator and app trees.
-TREES = '''build system bootable hardware device/generic/common device/qcom device/lineage device/xiaomi vendor
+TREES = '''build system bootable hardware trusty external/trusty device/generic/trusty
+device/google/cuttlefish_prebuilts device/google/cuttlefish device/generic/common device/qcom device/lineage device/xiaomi vendor
 frameworks/wilhelm frameworks/rs development
 frameworks/av frameworks/native frameworks/base frameworks/hardware frameworks/libs
 frameworks/proto_logging frameworks/minikin frameworks/opt/telephony frameworks/opt/net packages/modules
@@ -19,7 +20,7 @@ prebuilts/jdk/jdk21 prebuilts/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8
 prebuilts/kernel-build-tools prebuilts/clang/kernel/linux-x86 prebuilts/misc
 prebuilts/tools-lineage prebuilts/bazel/common prebuilts/rust prebuilts/runtime
 prebuilts/module_sdk prebuilts/clang-tools prebuilts/r8 prebuilts/tools
-prebuilts/sdk prebuilts/ndk tools/platform-compat tools/tradefederation/core
+prebuilts/bundletool prebuilts/manifest-merger prebuilts/sdk prebuilts/ndk tools/platform-compat tools/tradefederation/core
 '''.split()
 NATIVE = '''spdx-tools conscrypt libcap-ng libfuse liblc3 libldac libnl libprotobuf-mutator
 liburing libusb libutf libva tinyxml tinyalsa_new shaderc angle mesa3d minigbm
