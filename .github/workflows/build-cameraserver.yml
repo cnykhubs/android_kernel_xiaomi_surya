@@ -56,7 +56,7 @@ jobs:
           rev=83eb32ef8758d5f89bdc7237b7513e40cadd1409
           tool="$RUNNER_TEMP/repo-tool"
           git init -q "$tool"
-          git -C "$tool" fetch -q --depth 1 https://github.com/GerritCodeReview/git-repo.git "$rev"
+          git -C "$tool" fetch -q --depth 1 https://github.com/GerritCodeReview/git-repo.git "$rev:refs/tags/pinned"
           git -C "$tool" checkout -q --detach "$rev"
           echo "$tool" >> "$GITHUB_PATH"
           mkdir "$RUNNER_TEMP/android"
@@ -80,6 +80,15 @@ jobs:
           hw=proprietary/vendor/lib64/hw
           git -C "$vendor" restore --source="$rev" --worktree -- "$hw/com.qti.chi.override.so" "$hw/camera.qcom.so"
           python3 test/camera/prepare.py reports/manifest.xml --vendor "$vendor/$hw" | tee reports/vendor.txt
+      - name: Sync and test exact CameraService source even on small runners
+        run: |
+          set -euo pipefail
+          trap 'tail -8 "$RUNNER_TEMP/av.err" | sed "s|^|::error::|"' ERR
+          exec 2>"$RUNNER_TEMP/av.err"
+          cd "$RUNNER_TEMP/android"
+          repo sync --no-tags --no-clone-bundle --fail-fast -j2 frameworks/av
+          test "$(git -C frameworks/av rev-parse HEAD)" = c312a7accf37b3651974b6aac5a85a097705b82f
+          python3 "$GITHUB_WORKSPACE/test/camera/verify.py" frameworks/av | tee "$GITHUB_WORKSPACE/reports/tests.txt"
       - name: Sync platform and vendor inputs
         if: steps.capacity.outputs.ready == 'true'
         run: |
