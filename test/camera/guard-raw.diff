@@ -1,0 +1,88 @@
+--- a/services/camera/libcameraservice/Android.bp
++++ b/services/camera/libcameraservice/Android.bp
+@@ -159,6 +159,7 @@
+         "api2/JpegRCompositeStream.cpp",
+         "device3/BufferUtils.cpp",
+         "device3/Camera3Device.cpp",
++        "device3/SuryaStreamGuard.cpp",
+         "device3/Camera3OfflineSession.cpp",
+         "device3/Camera3Stream.cpp",
+         "device3/Camera3IOStreamBase.cpp",
+--- a/services/camera/libcameraservice/device3/Camera3Device.cpp
++++ b/services/camera/libcameraservice/device3/Camera3Device.cpp
+@@ -65,6 +65,7 @@
+ #include "aidl/android/hardware/graphics/common/Dataspace.h"
+ #include "aidl/AidlUtils.h"
+ #include "device3/Camera3Device.h"
++#include "device3/SuryaStreamGuard.h"
+ #include "device3/Camera3FakeStream.h"
+ #include "device3/Camera3InputStream.h"
+ #include "device3/Camera3OutputStream.h"
+@@ -2597,6 +2598,26 @@
+     config.streams = streams.editArray();
+     config.hal_buffer_managed_streams = mHalBufManagedStreamIds;
+     config.use_hal_buf_manager = mUseHalBufManager;
++
++    // CamX on surya rejects this QCFA pair, then crashes in chi_override_flush.
++    // Return the ordinary unsupported-combination error before entering CHI.
++    if (mId == "0" && mOperatingMode == CAMERA_STREAM_CONFIGURATION_NORMAL_MODE &&
++            mInputStream == nullptr && config.num_streams == 2 && !mPrivilegedClient) {
++        static_assert(surya::kRaw16 == HAL_PIXEL_FORMAT_RAW16);
++        static_assert(surya::kPrivate == HAL_PIXEL_FORMAT_IMPLEMENTATION_DEFINED);
++        const auto describe = [](const camera3::camera_stream_t* stream) {
++            return surya::Output{static_cast<int32_t>(stream->format), stream->width,
++                    stream->height};
++        };
++        if (surya::isAffectedPair(describe(config.streams[0]), describe(config.streams[1])) &&
++                android::base::GetProperty("ro.product.device", "") == "surya" &&
++                android::base::GetProperty("ro.vendor.build.version.incremental", "") ==
++                        "df90a68016") {
++            CLOGW("Rejecting unstable surya QCFA RAW16 + preview combination");
++            cancelStreamsConfigurationLocked();
++            return BAD_VALUE;
++        }
++    }
+
+     // Do the HAL configuration; will potentially touch stream
+     // max_buffers, usage, priv fields, data_space and format
+--- /dev/null
++++ b/services/camera/libcameraservice/device3/SuryaStreamGuard.h
+@@ -0,0 +1,20 @@
++// SPDX-License-Identifier: Apache-2.0
++#pragma once
++
++#include <stdint.h>
++
++namespace android::surya {
++
++// The framework call site checks these against the platform HAL constants.
++constexpr int32_t kRaw16 = 0x20;
++constexpr int32_t kPrivate = 0x22;
++
++struct Output {
++    int32_t format;
++    uint32_t width;
++    uint32_t height;
++};
++
++bool isAffectedPair(Output first, Output second);
++
++}  // namespace android::surya
+--- /dev/null
++++ b/services/camera/libcameraservice/device3/SuryaStreamGuard.cpp
+@@ -0,0 +1,15 @@
++// SPDX-License-Identifier: Apache-2.0
++#include "SuryaStreamGuard.h"
++
++namespace android::surya {
++
++bool isAffectedPair(Output first, Output second) {
++    // Output order depends on the client. Do not blacklist other RAW sizes,
++    // other preview sizes, or JPEG + preview requests.
++    const Output& raw = first.format == kRaw16 ? first : second;
++    const Output& preview = first.format == kRaw16 ? second : first;
++    return raw.format == kRaw16 && raw.width == 9248 && raw.height == 6944 &&
++            preview.format == kPrivate && preview.width == 1600 && preview.height == 1200;
++}
++
++}  // namespace android::surya

@@ -1,4 +1,4 @@
-name: Surya CameraService host regression
+name: Surya CameraService checks and ARM64 guard
 on:
   push:
     paths:
@@ -9,7 +9,7 @@ on:
 permissions:
   contents: read
 jobs:
-  jpeg:
+  camera:
     runs-on: ubuntu-22.04
     timeout-minutes: 5
     steps:
@@ -24,10 +24,29 @@ jobs:
           set -eu
           rev=c312a7accf37b3651974b6aac5a85a097705b82f
           base=services/camera/libcameraservice
-          mkdir -p av/$base/{api2,utils}
-          for src in api2/CameraDeviceClient.cpp utils/SessionConfigurationUtils.{cpp,h}; do
+          mkdir -p av/$base/{api2,utils,device3}
+          for src in Android.bp device3/Camera3Device.cpp api2/CameraDeviceClient.cpp utils/SessionConfigurationUtils.{cpp,h}; do
             gh api "repos/LineageOS/android_frameworks_av/contents/$base/$src?ref=$rev" \
               -H 'Accept: application/vnd.github.raw+json' > "av/$base/$src"
           done
-      - name: Verify patch and test JPEG sizing with host stubs
-        run: python3 test/camera/verify.py av
+      - name: Check JPEG sizing and RAW session handling with host stubs
+        run: python3 test/camera/verify.py av guard
+      - name: Cross-compile stream matcher for Android 15 ARM64
+        working-directory: guard
+        run: |
+          set -eu
+          bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          "$bin/aarch64-linux-android35-clang++" -std=c++17 -O2 -fPIC -Wall -Wextra -Werror \
+            -c SuryaStreamGuard.cpp -o guard.o
+          "$bin/llvm-ar" rcs libsurya_camera_guard.a guard.o
+          "$bin/llvm-readelf" -h guard.o | grep -F AArch64
+          "$bin/llvm-nm" -C --defined-only libsurya_camera_guard.a | grep -F 'android::surya::isAffectedPair('
+          cp ../test/camera/{README.md,*.diff} .
+          sha256sum libsurya_camera_guard.a *.diff > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: surya-camera-guard-arm64-development-only
+          path: |
+            guard/*
+            !guard/guard.o
+          if-no-files-found: error

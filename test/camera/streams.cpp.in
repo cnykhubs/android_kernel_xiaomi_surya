@@ -1,0 +1,71 @@
+// Host-only adapter around the exact new Camera3Device call site.
+#include "SuryaStreamGuard.h"
+#include <cassert>
+#include <cstdio>
+#include <string>
+#include <utility>
+
+namespace android {
+namespace camera3 {
+struct camera_stream_t { int format; uint32_t width, height; };
+}
+namespace base {
+std::string device = "surya", build = "df90a68016";
+std::string GetProperty(const std::string& key, const char*) {
+    if (key == "ro.product.device") return device;
+    if (key == "ro.vendor.build.version.incremental") return build;
+    return {};
+}
+}
+constexpr int HAL_PIXEL_FORMAT_RAW16 = 32;
+constexpr int HAL_PIXEL_FORMAT_IMPLEMENTATION_DEFINED = 34;
+constexpr int CAMERA_STREAM_CONFIGURATION_NORMAL_MODE = 0;
+constexpr int BAD_VALUE = -22;
+#define CLOGW(...) ((void)0)
+
+struct Session {
+    std::string mId = "0";
+    int mOperatingMode = 0;
+    void* mInputStream = nullptr;
+    bool mPrivilegedClient = false;
+    camera3::camera_stream_t raw{32, 9248, 6944}, preview{34, 1600, 1200};
+    struct {
+        unsigned num_streams;
+        camera3::camera_stream_t* streams[2];
+    } config{2, {&raw, &preview}};
+    int cancelled = 0, halCalls = 0;
+    void cancelStreamsConfigurationLocked() { ++cancelled; }
+    int configure() {
+@CALLSITE@
+        ++halCalls;
+        return 0;
+    }
+    void expect(bool reject) {
+        cancelled = halCalls = 0;
+        assert(configure() == (reject ? BAD_VALUE : 0));
+        assert(cancelled == int(reject) && halCalls == int(!reject));
+    }
+};
+}
+
+int main() {
+    android::Session s;
+    s.expect(true);
+    std::swap(s.config.streams[0], s.config.streams[1]);
+    s.expect(true);
+    for (auto n : {0, 1, 3}) { s.config.num_streams = n; s.expect(false); }
+    s.config.num_streams = 2;
+    s.mOperatingMode = 1; s.expect(false); s.mOperatingMode = 0;
+    s.mInputStream = &s; s.expect(false); s.mInputStream = nullptr;
+    s.mPrivilegedClient = true; s.expect(false); s.mPrivilegedClient = false;
+    s.mId = "1"; s.expect(false); s.mId = "0";
+    android::base::device = "other"; s.expect(false); android::base::device = "surya";
+    android::base::build = "other"; s.expect(false); android::base::build = "df90a68016";
+    s.preview = {34, 1440, 1080}; s.expect(false);
+    s.preview = {35, 1600, 1200}; s.expect(false);
+    s.preview = {34, 1600, 1200};
+    s.raw = {37, 9248, 6944}; s.expect(false);
+    s.raw = {32, 4624, 3472}; s.expect(false);
+    s.raw = {33, 4624, 3472}; s.expect(false);
+    puts("16 session cases passed (mock HAL)");
+}
