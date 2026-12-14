@@ -8,6 +8,7 @@ from pathlib import Path
 TREES = '''build system hardware/interfaces hardware/libhardware hardware/libhardware_legacy
 hardware/lineage hardware/qcom hardware/qcom-caf/common hardware/qcom-caf/sm8150
 hardware/qcom-caf/sm8250 device/qcom device/lineage device/xiaomi vendor
+frameworks/wilhelm frameworks/rs hardware/ril hardware/xiaomi development
 frameworks/av frameworks/native frameworks/base frameworks/hardware frameworks/libs
 frameworks/proto_logging frameworks/minikin frameworks/opt/telephony packages/modules
 packages/providers/MediaProvider packages/services/Car
@@ -17,10 +18,19 @@ prebuilts/build-tools prebuilts/clang/host/linux-x86 prebuilts/go/linux-x86
 prebuilts/jdk/jdk21 prebuilts/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8
 prebuilts/kernel-build-tools prebuilts/clang/kernel/linux-x86 prebuilts/misc
 prebuilts/tools-lineage prebuilts/bazel/common prebuilts/rust prebuilts/runtime
-prebuilts/module_sdk/art prebuilts/module_sdk/Media prebuilts/module_sdk/Permission
-prebuilts/module_sdk/StatsD prebuilts/module_sdk/conscrypt prebuilts/module_sdk/Connectivity
+prebuilts/module_sdk prebuilts/clang-tools prebuilts/r8 prebuilts/tools
+prebuilts/sdk prebuilts/ndk tools/platform-compat tools/tradefederation/core
 '''.split()
-NATIVE = '''aac abseil-cpp arm-optimized-routines avb bazel-skylib bazelbuild-rules_cc bazelbuild-rules_go bazelbuild-platforms
+NATIVE = '''spdx-tools conscrypt libcap-ng libfuse liblc3 libldac libnl libprotobuf-mutator
+liburing libusb libutf libva tinyxml tinyalsa_new shaderc angle mesa3d minigbm
+edid-decode libdrm libepoxy llvm clang webrtc sonivox parameter-framework pffft
+libconfig libncurses fastrpc fft2d jsmn json-c pigweed capstone open-dice libtraceevent
+libtracefs libxkbcommon wuffs-mirror-release-c vulkan-validation-layers googleapis
+libtextclassifier libwebsockets libpcap squashfs-tools puffin libchrome-gestures
+google-breakpad bouncycastle sqlite javapoet dagger2 guava gson junit mockito
+bazelbuild-rules_license bazelbuild-rules_python bazelbuild-rules_rust
+XNNPACK FXdiv FP16 pthreadpool gemmlowp ruy tensorflow
+ aac abseil-cpp arm-optimized-routines avb bazel-skylib bazelbuild-rules_cc bazelbuild-rules_go bazelbuild-platforms
 bc boringssl brotli bsdiff bzip2 cblas compiler-rt cpu_features cpuinfo curl dlmalloc
 dng_sdk double-conversion dtc dynamic_depth e2fsprogs eigen elfutils erofs-utils expat
 f2fs-tools fdlibm fec flac flatbuffers fmtlib freetype fsverity-utils gflags giflib

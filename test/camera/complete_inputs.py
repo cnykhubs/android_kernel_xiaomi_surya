@@ -15,6 +15,11 @@ def missing(log, remaining):
     for line in log.splitlines():
         if not re.search('missing|not found|does not exist|no such|cannot|unknown|error|failed', line, re.I):
             continue
+        for module in re.findall(r'undefined module "([\w.+-]+)"', line):
+            for path in remaining:
+                name = Path(path).name
+                if path.startswith('external/') and (module == name or module.startswith(name + '-')):
+                    matches.add(path)
         for name in re.findall(r'[\w.-]+(?:/[\w.+-]+)+', line):
             path = Path(name)
             for part in [path, *path.parents]:

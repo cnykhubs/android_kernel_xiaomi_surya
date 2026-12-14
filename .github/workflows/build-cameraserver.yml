@@ -12,6 +12,8 @@ on:
       - 'test/camera/sync-minimal.sh'
       - 'test/camera/elf_check.py'
       - 'test/camera/test_platform.py'
+      - 'test/camera/test_oneboot.py'
+      - 'test/camera/*.diff'
       - 'test/build-manifest.xml'
       - 'test/cameraserver.zip'
   workflow_dispatch:
@@ -100,6 +102,8 @@ jobs:
           trap 'tail -16 "$RUNNER_TEMP/sync.log" | cut -c1-300 | sed "s|^|::error::|" >&3' ERR
           exec 3>&1
           exec > >(tee "$RUNNER_TEMP/sync.log") 2>&1
+          # Reclaim unused hosted toolchains before the platform checkout.
+          sudo rm -rf /usr/local/lib/android/sdk /usr/share/dotnet /opt/ghc /usr/local/.ghcup
           sudo apt-get update
           sudo apt-get install -y bc bison build-essential ccache flex git-lfs libelf-dev libssl-dev \
             libxml2-utils lz4 pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev
@@ -117,7 +121,7 @@ jobs:
             # prerequisite of cameraserver still fails the Ninja build.
             export ALLOW_MISSING_DEPENDENCIES=true
           fi
-          trap 'grep -E "(error|fatal|missing|failed|FAILED|No such|cannot)" "$RUNNER_TEMP/soong.log" | tail -16 | cut -c1-280 | sed "s|^|::error::|"; tail -6 "$RUNNER_TEMP/soong.log" | cut -c1-280 | sed "s|^|::error::|"' ERR
+          trap 'grep -E "(error|fatal|missing|failed|FAILED|No such|cannot)" "$RUNNER_TEMP/soong.log" | grep -v "Did you mean" | tail -16 | cut -c1-280 | sed "s|^|::error::|" || true; grep "^error:" "$RUNNER_TEMP/soong.log" | head -8 | cut -c1-210 | sed "s|^|::error::|" || true; tail -6 "$RUNNER_TEMP/soong.log" | cut -c1-280 | sed "s|^|::error::|"' ERR
           if [[ "${{ steps.capacity.outputs.minimal }}" == true ]]; then
             python3 test/camera/complete_inputs.py "$RUNNER_TEMP/android" "$GITHUB_WORKSPACE/reports" "$RUNNER_TEMP/comparison" 2>&1 | tee "$RUNNER_TEMP/soong.log"
           else
