@@ -5,6 +5,8 @@ on:
       - '.github/workflows/build-cameraserver.yml'
       - 'test/camera/build-platform.sh'
       - 'test/camera/prepare.py'
+      - 'test/camera/minimal.py'
+      - 'test/camera/sync-minimal.sh'
       - 'test/camera/elf_check.py'
       - 'test/camera/test_platform.py'
       - 'test/build-manifest.xml'
@@ -34,13 +36,11 @@ jobs:
           echo "Free disk: $((disk/1048576)) MiB, physical RAM: $((ram/1024)) MiB, CPUs: $(nproc)" | tee reports/capacity.txt
           echo "::notice::$(cat reports/capacity.txt)"
           cat reports/capacity.txt >> "$GITHUB_STEP_SUMMARY"
-          # Conservative budget for a complete cold checkout, git objects and Soong intermediates.
+          if (( disk < 65*1024*1024*1024 )); then
+            echo '::error::Not enough space for reduced platform checkout'; exit 1
+          fi
           if (( disk < 250*1024*1024*1024 )); then
-            echo '::warning::Cold platform build skipped: below 250 GiB disk budget. No executable produced.'
-            echo 'Cold sync and compilation skipped; no executable produced.' >> "$GITHUB_STEP_SUMMARY"
-            echo 'ready=false' >> "$GITHUB_OUTPUT"
-          else
-            echo 'ready=true' >> "$GITHUB_OUTPUT"
+            echo 'minimal=true' >> "$GITHUB_OUTPUT"
           fi
       - name: Pin platform manifest and check stock cameraserver
         run: |
@@ -92,24 +92,36 @@ jobs:
           test "$(git -C frameworks/av rev-parse HEAD)" = c312a7accf37b3651974b6aac5a85a097705b82f
           python3 "$GITHUB_WORKSPACE/test/camera/verify.py" frameworks/av | tee "$GITHUB_WORKSPACE/reports/tests.txt"
       - name: Sync platform and vendor inputs
-        if: steps.capacity.outputs.ready == 'true'
         run: |
           set -euo pipefail
+          trap 'tail -16 "$RUNNER_TEMP/sync.log" | sed "s|^|::error::|"' ERR
+          exec > >(tee "$RUNNER_TEMP/sync.log") 2>&1
           sudo apt-get update
           sudo apt-get install -y bc bison build-essential ccache flex git-lfs libelf-dev libssl-dev \
             libxml2-utils lz4 pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev
           cd "$RUNNER_TEMP/android"
-          repo sync -c --no-tags --no-clone-bundle --fail-fast -j4
+          if [[ "${{ steps.capacity.outputs.minimal }}" == true ]]; then
+            "$GITHUB_WORKSPACE/test/camera/sync-minimal.sh"
+          else
+            repo sync -c --no-tags --no-clone-bundle --fail-fast -j4
+          fi
       - name: Build baseline and patched ARM64 cameraserver and compare imports
-        if: steps.capacity.outputs.ready == 'true'
-        run: test/camera/build-platform.sh "$RUNNER_TEMP/android" "$RUNNER_TEMP/comparison"
+        run: |
+          set -euo pipefail
+          if [[ "${{ steps.capacity.outputs.minimal }}" == true ]]; then
+            # Soong defers missing dependencies in unrelated modules. Any missing
+            # prerequisite of cameraserver still fails the Ninja build.
+            export ALLOW_MISSING_DEPENDENCIES=true
+          fi
+          trap 'grep -E "(error|fatal|missing|failed|FAILED|No such|cannot)" "$RUNNER_TEMP/soong.log" | tail -16 | cut -c1-280 | sed "s|^|::error::|"; tail -6 "$RUNNER_TEMP/soong.log" | cut -c1-280 | sed "s|^|::error::|"' ERR
+          test/camera/build-platform.sh "$RUNNER_TEMP/android" "$RUNNER_TEMP/comparison" 2>&1 | tee "$RUNNER_TEMP/soong.log"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: cameraserver-preflight-reports
           path: reports/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: success() && steps.capacity.outputs.ready == 'true'
+        if: success()
         with:
           name: cameraserver-development-only
           path: ${{ runner.temp }}/comparison/
