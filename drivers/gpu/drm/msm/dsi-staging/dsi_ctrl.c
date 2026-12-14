@@ -2364,6 +2364,16 @@ static bool dsi_ctrl_check_for_spurious_error_interrupts(
 	return false;
 }
 
+/* Map the hardware interrupt masks to the decoded lane status bits. */
+static unsigned long dsi_ctrl_unmasked_fifo_errors(unsigned long error, u32 mask)
+{
+	unsigned long masked = mask & GENMASK(19, 16);
+
+	masked |= (mask & GENMASK(27, 26)) >> 6;
+	masked |= (mask & GENMASK(30, 29)) >> 7;
+	return error & ~masked;
+}
+
 static void dsi_ctrl_handle_error_status(struct dsi_ctrl *dsi_ctrl,
 				unsigned long int error)
 {
@@ -2404,14 +2414,14 @@ static void dsi_ctrl_handle_error_status(struct dsi_ctrl *dsi_ctrl,
 		pr_err("tx timeout error: 0x%lx\n", error);
 	}
 
+	/* A masked sticky FIFO bit can accompany an unrelated interrupt. */
+	if ((error & 0xff0000) && dsi_ctrl->hw.ops.get_error_mask)
+		error = dsi_ctrl_unmasked_fifo_errors(error,
+			dsi_ctrl->hw.ops.get_error_mask(&dsi_ctrl->hw));
+
 	/* DSI FIFO OVERFLOW error */
 	if (error & 0xF0000) {
-		u32 mask = 0;
-
-		if (dsi_ctrl->hw.ops.get_error_mask)
-			mask = dsi_ctrl->hw.ops.get_error_mask(&dsi_ctrl->hw);
-		/* no need to report FIFO overflow if already masked */
-		if (cb_info.event_cb && !(mask & 0xf0000)) {
+		if (cb_info.event_cb) {
 			cb_info.event_idx = DSI_FIFO_OVERFLOW;
 			(void)cb_info.event_cb(cb_info.event_usr_ptr,
 						cb_info.event_idx,
