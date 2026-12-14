@@ -141,6 +141,7 @@ jobs:
             local log="$RUNNER_TEMP/soong.log"
             # Keep just the last attempt, not failures already resolved by retry.
             sed -n '/^::notice::Soong attempt /h; /^::notice::Soong attempt /!H; $x; $p' "$log" > "$RUNNER_TEMP/last.log"
+            grep -i -A22 -m1 -E 'panic|cannot be nil' "$RUNNER_TEMP/last.log" | cut -c1-200 | sed 's|^|::error::|' || true
             grep -Ei '(^error:|: error:|missing dependencies|ninja: error|FAILED:|No such|cannot|ValueError|Killed|panic:)' "$RUNNER_TEMP/last.log" | tail -12 | cut -c1-300 | sed 's|^|::error::|' || true
             tail -6 "$log" | cut -c1-280 | sed 's|^|::error::|'
           }
