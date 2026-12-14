@@ -60,7 +60,7 @@ def run(root, reports, comparison):
         # Some Go plugins and defaults have no project path in diagnostics.
         # Expand only for unresolved Soong graph inputs, never compiler/ABI failures.
         graph_missing = any(re.search(r'unrecognized module type|undefined module|missing dependencies|'
-                                      r'unknown module|does not exist|module .* not found|rule_builder paths cannot be nil', e)
+                                      r'unknown module|does not exist|module .* not found', e)
                             for e in errors)
         if not extra and graph_missing and fallback and disk > 30000:
             group = fallback.pop(0)
@@ -69,9 +69,6 @@ def run(root, reports, comparison):
                                                     'external/noto-fonts', 'test/mlts/models')))
         elif len(extra) > 25:
             sys.exit(proc.returncode)
-        if extra and any('cannot be nil' in e for e in errors):
-            for e in [e for e in errors if 'panic' in e.lower()][:2]:
-                print('::notice::' + e[:220], flush=True)
         if not extra or attempt == 11:
             sys.exit(proc.returncode)
         print('::notice::Adding pinned inputs: ' + ', '.join(extra), flush=True)

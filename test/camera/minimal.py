@@ -5,7 +5,7 @@ from pathlib import Path
 
 # Include platform makefiles, native libraries, interfaces, APEX and Go plugins.
 # Leave out CTS, non-Linux tools, unrelated devices, emulator and app trees.
-TREES = '''build system bootable hardware trusty external/trusty device/generic/trusty
+TREES = '''build system bootable hardware trusty external/trusty device/generic/goldfish device/generic/goldfish-opengl device/generic/trusty
 device/google/cuttlefish_prebuilts device/google/cuttlefish device/generic/common device/qcom device/lineage device/xiaomi vendor
 frameworks/wilhelm frameworks/rs development
 frameworks/av frameworks/native frameworks/base frameworks/hardware frameworks/libs
@@ -13,7 +13,7 @@ frameworks/proto_logging frameworks/minikin frameworks/opt/telephony frameworks/
 test/app_compat/csuite test/suite_harness platform_testing test/vts test/mts
 tools/tradefederation tools/asuite sdk frameworks/ex packages/services
 packages/providers/MediaProvider packages/services/Car
-bionic art libcore libnativehelper dalvik lineage-sdk kernel/configs toolchain/pgo-profiles device/common
+bionic art libcore libnativehelper dalvik lineage-sdk kernel/configs kernel/prebuilts toolchain/pgo-profiles device/common
 kernel/xiaomi/surya tools/metalava tools/treble tools/extract-utils
 prebuilts/build-tools prebuilts/clang/host/linux-x86 prebuilts/go/linux-x86
 prebuilts/jdk/jdk21 prebuilts/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8
