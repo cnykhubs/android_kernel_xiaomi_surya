@@ -113,6 +113,20 @@ jobs:
           else
             repo sync -c --no-tags --no-clone-bundle --fail-fast -j4
           fi
+      - name: Reserve swap for Soong graph generation on small runners
+        run: |
+          set -euo pipefail
+          ram=$(awk '/MemTotal/ {print $2}' /proc/meminfo)
+          disk=$(df -BM --output=avail "$RUNNER_TEMP" | tail -1 | tr -d ' M')
+          if (( ram < 24*1024*1024 && disk >= 40*1024 )); then
+            swap="$RUNNER_TEMP/soong.swap"
+            sudo install -m 600 /dev/null "$swap"
+            sudo fallocate -l 20G "$swap"
+            sudo mkswap "$swap"
+            sudo swapon "$swap"
+          fi
+          echo "::notice::$(free -m | tail -2 | xargs)"
+          echo 'JOBS=3' >> "$GITHUB_ENV"
       - name: Build baseline and patched ARM64 cameraserver and compare imports
         run: |
           set -euo pipefail
@@ -122,6 +136,8 @@ jobs:
             export ALLOW_MISSING_DEPENDENCIES=true
           fi
           diagnostics() {
+            echo "::notice::$(free -m | tail -2 | xargs)"
+            echo "::notice::$(df -h "$RUNNER_TEMP" | tail -1)"
             local log="$RUNNER_TEMP/soong.log"
             # Keep just the last attempt, not failures already resolved by retry.
             sed -n '/^::notice::Soong attempt /h; /^::notice::Soong attempt /!H; $x; $p' "$log" > "$RUNNER_TEMP/last.log"
