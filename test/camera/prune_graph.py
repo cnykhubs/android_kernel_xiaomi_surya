@@ -11,7 +11,7 @@ from pathlib import Path
 # exclude system/tools/aidl/tests: production AIDL modules may reference it.
 EXCLUDED = ('frameworks/base/tests', 'frameworks/base/core/tests',
             'frameworks/base/packages/SystemUI/accessibility/accessibilitymenu',
-            'packages/services/Car/packages')
+            'packages/services/Car/packages', 'packages/modules/HealthFitness/apk')
 ART_TEST = 'art/test'
 
 
