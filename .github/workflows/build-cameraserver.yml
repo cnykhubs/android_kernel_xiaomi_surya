@@ -1,0 +1,96 @@
+name: Surya cameraserver platform build
+on:
+  push:
+    paths:
+      - '.github/workflows/build-cameraserver.yml'
+      - 'test/camera/build-platform.sh'
+      - 'test/camera/prepare.py'
+      - 'test/camera/elf_check.py'
+      - 'test/build-manifest.xml'
+      - 'test/cameraserver.zip'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: cameraserver-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  platform:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: test
+      - name: Check matching HAL builds and stock cameraserver without executing them
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir reports "$RUNNER_TEMP/hw"
+          vendor=TheMuppets/proprietary_vendor_xiaomi_surya
+          rev=1278b9adebc628d86a4943654449959f75599416
+          for file in camera.qcom.so com.qti.chi.override.so; do
+            gh api "repos/$vendor/contents/proprietary/vendor/lib64/hw/$file?ref=$rev" \
+              -H 'Accept: application/vnd.github.raw+json' > "$RUNNER_TEMP/hw/$file"
+          done
+          python3 test/camera/prepare.py reports/manifest.xml --vendor "$RUNNER_TEMP/hw" | tee reports/vendor.txt
+          python3 test/camera/elf_check.py --report reports/stock.json
+      - name: Initialize standalone pinned source manifest
+        run: |
+          set -euo pipefail
+          rev=83eb32ef8758d5f89bdc7237b7513e40cadd1409
+          tool="$RUNNER_TEMP/repo-tool"
+          git init -q "$tool"
+          git -C "$tool" fetch -q --depth 1 https://github.com/GerritCodeReview/git-repo.git "$rev"
+          git -C "$tool" checkout -q --detach "$rev"
+          echo "$tool" >> "$GITHUB_PATH"
+          mkdir "$RUNNER_TEMP/android"
+          cd "$RUNNER_TEMP/android"
+          # Local copy pinned to an exact commit, not a floating repo branch.
+          "$tool/repo" init --repo-url="file://$tool" --repo-rev="$rev" --no-repo-verify \
+            --standalone-manifest -u "file://$GITHUB_WORKSPACE/reports/manifest.xml" \
+            --depth=1 --no-clone-bundle --no-tags </dev/null
+          "$tool/repo" list -a -p > "$GITHUB_WORKSPACE/reports/projects.txt"
+          test "$(wc -l < "$GITHUB_WORKSPACE/reports/projects.txt")" = 1145
+      - name: Measure cold build capacity
+        id: capacity
+        run: |
+          set -euo pipefail
+          disk=$(df -B1 --output=avail "$RUNNER_TEMP" | tail -1)
+          ram=$(awk '/MemTotal/ {print $2}' /proc/meminfo)
+          echo "Free disk: $((disk/1048576)) MiB, physical RAM: $((ram/1024)) MiB, CPUs: $(nproc)" | tee reports/capacity.txt
+          echo "::notice::$(cat reports/capacity.txt)"
+          cat reports/capacity.txt >> "$GITHUB_STEP_SUMMARY"
+          # Conservative budget for a complete cold checkout, git objects and Soong intermediates.
+          if (( disk < 250*1024*1024*1024 )); then
+            echo '::warning::Cold platform build skipped: below 250 GiB disk budget. No executable produced.'
+            echo 'Cold sync and compilation skipped; no executable produced.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'ready=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Sync platform and vendor inputs
+        if: steps.capacity.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache flex git-lfs libelf-dev libssl-dev \
+            libxml2-utils lz4 pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev
+          cd "$RUNNER_TEMP/android"
+          repo sync -c --no-tags --no-clone-bundle --fail-fast -j4
+      - name: Build baseline and patched ARM64 cameraserver and compare imports
+        if: steps.capacity.outputs.ready == 'true'
+        run: test/camera/build-platform.sh "$RUNNER_TEMP/android" "$RUNNER_TEMP/comparison"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: cameraserver-preflight-reports
+          path: reports/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: success() && steps.capacity.outputs.ready == 'true'
+        with:
+          name: cameraserver-development-only
+          path: ${{ runner.temp }}/comparison/
+          if-no-files-found: error
