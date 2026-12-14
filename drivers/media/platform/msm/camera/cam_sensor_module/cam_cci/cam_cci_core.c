@@ -247,19 +247,21 @@ static int32_t cam_cci_wait(struct cci_device *cci_dev,
 
 		/* A late report must not satisfy the next transfer. */
 		spin_lock_irqsave(&info->lock_q[queue], flags);
+		info->report_error[queue] = 0;
 		atomic_set(&info->done_pending[queue], 0);
 		atomic_set(&info->q_free[queue], 0);
 		reinit_completion(&info->report_q[queue]);
 		spin_unlock_irqrestore(&info->lock_q[queue], flags);
 		return -ETIMEDOUT;
 	}
-	rc = info->status;
-	if (rc < 0) {
-		CAM_ERR(CAM_CCI, "failed rc %d", rc);
-		return rc;
-	}
-
-	return 0;
+	spin_lock_irqsave(&info->lock_q[queue], flags);
+	rc = info->report_error[queue];
+	info->report_error[queue] = 0;
+	spin_unlock_irqrestore(&info->lock_q[queue], flags);
+	if (rc)
+		CAM_ERR(CAM_CCI, "CCI%u master=%d queue=%d aborted rc=%d",
+			cci_dev->soc_info.index, master, queue, rc);
+	return rc;
 }
 
 static void cam_cci_load_report_cmd(struct cci_device *cci_dev,

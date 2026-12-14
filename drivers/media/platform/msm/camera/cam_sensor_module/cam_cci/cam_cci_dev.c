@@ -58,6 +58,40 @@ static long cam_cci_subdev_compat_ioctl(struct v4l2_subdev *sd,
 }
 #endif
 
+/*
+ * A master halt aborts both queues. Keep errors local to outstanding
+ * reports: read and reset interrupts can overwrite the master status.
+ */
+static void cam_cci_abort_reports(struct cam_cci_master_info *info, int error)
+{
+	unsigned long flags;
+	int q;
+
+	for (q = 0; q < NUM_QUEUES; q++) {
+		spin_lock_irqsave(&info->lock_q[q], flags);
+		if (atomic_read(&info->done_pending[q]) && !info->report_error[q])
+			info->report_error[q] = error;
+		spin_unlock_irqrestore(&info->lock_q[q], flags);
+	}
+}
+
+static void cam_cci_finish_report(struct cam_cci_master_info *info,
+	int q, bool reset_done)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&info->lock_q[q], flags);
+	/* Only release an aborted waiter once the hardware has reset. */
+	if (reset_done == !!info->report_error[q]) {
+		atomic_set(&info->q_free[q], 0);
+		if (atomic_read(&info->done_pending[q])) {
+			atomic_set(&info->done_pending[q], 0);
+			complete(&info->report_q[q]);
+		}
+	}
+	spin_unlock_irqrestore(&info->lock_q[q], flags);
+}
+
 irqreturn_t cam_cci_irq(int irq_num, void *data)
 {
 	uint32_t irq_status0, irq_status1, reg_bmsk;
@@ -75,24 +109,34 @@ irqreturn_t cam_cci_irq(int irq_num, void *data)
 	CAM_DBG(CAM_CCI, "irq0:%x irq1:%x", irq_status0, irq_status1);
 
 	if (irq_status0 & CCI_IRQ_STATUS_0_RST_DONE_ACK_BMSK) {
-		struct cam_cci_master_info *cci_master_info;
-		if (cci_dev->cci_master_info[MASTER_0].reset_pending == TRUE) {
-			cci_master_info = &cci_dev->cci_master_info[MASTER_0];
-			cci_dev->cci_master_info[MASTER_0].reset_pending =
-				FALSE;
-			if (!cci_master_info->status)
-				complete(&cci_master_info->reset_complete);
-			cci_master_info->status = 0;
-		}
-		if (cci_dev->cci_master_info[MASTER_1].reset_pending == TRUE) {
-			cci_master_info = &cci_dev->cci_master_info[MASTER_1];
-			cci_dev->cci_master_info[MASTER_1].reset_pending =
-				FALSE;
-			if (!cci_master_info->status)
-				complete(&cci_master_info->reset_complete);
-			cci_master_info->status = 0;
+		int master, q;
+
+		for (master = 0; master < NUM_MASTERS; master++) {
+			struct cam_cci_master_info *info =
+				&cci_dev->cci_master_info[master];
+			bool failed;
+
+			if (!info->reset_pending)
+				continue;
+			info->reset_pending = FALSE;
+			failed = info->status != 0;
+			info->status = 0;
+			for (q = 0; q < NUM_QUEUES; q++)
+				cam_cci_finish_report(info, q, true);
+			if (!failed)
+				complete(&info->reset_complete);
 		}
 	}
+
+	/* An error takes precedence over a concurrent report interrupt. */
+	if (irq_status0 & CCI_IRQ_STATUS_0_I2C_M0_ERROR_BMSK)
+		cam_cci_abort_reports(&cci_dev->cci_master_info[MASTER_0],
+			(irq_status0 & CCI_IRQ_STATUS_0_I2C_M0_NACK_ERROR_BMSK) ?
+			-EREMOTEIO : -EIO);
+	if (irq_status0 & CCI_IRQ_STATUS_0_I2C_M1_ERROR_BMSK)
+		cam_cci_abort_reports(&cci_dev->cci_master_info[MASTER_1],
+			(irq_status0 & CCI_IRQ_STATUS_0_I2C_M1_NACK_ERROR_BMSK) ?
+			-EREMOTEIO : -EIO);
 
 	if ((irq_status0 & CCI_IRQ_STATUS_0_I2C_M0_RD_DONE_BMSK) &&
 		(irq_status1 & CCI_IRQ_STATUS_1_I2C_M0_RD_THRESHOLD)) {
@@ -115,40 +159,12 @@ irqreturn_t cam_cci_irq(int irq_num, void *data)
 		cci_dev->cci_master_info[MASTER_0].status = 0;
 		complete(&cci_dev->cci_master_info[MASTER_0].th_complete);
 	}
-	if (irq_status0 & CCI_IRQ_STATUS_0_I2C_M0_Q0_REPORT_BMSK) {
-		struct cam_cci_master_info *cci_master_info;
-
-		cci_master_info = &cci_dev->cci_master_info[MASTER_0];
-		spin_lock_irqsave(
-			&cci_dev->cci_master_info[MASTER_0].lock_q[QUEUE_0],
-			flags);
-		atomic_set(&cci_master_info->q_free[QUEUE_0], 0);
-		cci_master_info->status = 0;
-		if (atomic_read(&cci_master_info->done_pending[QUEUE_0]) == 1) {
-			complete(&cci_master_info->report_q[QUEUE_0]);
-			atomic_set(&cci_master_info->done_pending[QUEUE_0], 0);
-		}
-		spin_unlock_irqrestore(
-			&cci_dev->cci_master_info[MASTER_0].lock_q[QUEUE_0],
-			flags);
-	}
-	if (irq_status0 & CCI_IRQ_STATUS_0_I2C_M0_Q1_REPORT_BMSK) {
-		struct cam_cci_master_info *cci_master_info;
-
-		cci_master_info = &cci_dev->cci_master_info[MASTER_0];
-		spin_lock_irqsave(
-			&cci_dev->cci_master_info[MASTER_0].lock_q[QUEUE_1],
-			flags);
-		atomic_set(&cci_master_info->q_free[QUEUE_1], 0);
-		cci_master_info->status = 0;
-		if (atomic_read(&cci_master_info->done_pending[QUEUE_1]) == 1) {
-			complete(&cci_master_info->report_q[QUEUE_1]);
-			atomic_set(&cci_master_info->done_pending[QUEUE_1], 0);
-		}
-		spin_unlock_irqrestore(
-			&cci_dev->cci_master_info[MASTER_0].lock_q[QUEUE_1],
-			flags);
-	}
+	if (irq_status0 & CCI_IRQ_STATUS_0_I2C_M0_Q0_REPORT_BMSK)
+		cam_cci_finish_report(&cci_dev->cci_master_info[MASTER_0],
+			QUEUE_0, false);
+	if (irq_status0 & CCI_IRQ_STATUS_0_I2C_M0_Q1_REPORT_BMSK)
+		cam_cci_finish_report(&cci_dev->cci_master_info[MASTER_0],
+			QUEUE_1, false);
 	rd_done_th_assert = false;
 	if ((irq_status0 & CCI_IRQ_STATUS_0_I2C_M1_RD_DONE_BMSK) &&
 		(irq_status1 & CCI_IRQ_STATUS_1_I2C_M1_RD_THRESHOLD)) {
@@ -171,40 +187,12 @@ irqreturn_t cam_cci_irq(int irq_num, void *data)
 		cci_dev->cci_master_info[MASTER_1].status = 0;
 		complete(&cci_dev->cci_master_info[MASTER_1].th_complete);
 	}
-	if (irq_status0 & CCI_IRQ_STATUS_0_I2C_M1_Q0_REPORT_BMSK) {
-		struct cam_cci_master_info *cci_master_info;
-
-		cci_master_info = &cci_dev->cci_master_info[MASTER_1];
-		spin_lock_irqsave(
-			&cci_dev->cci_master_info[MASTER_1].lock_q[QUEUE_0],
-			flags);
-		atomic_set(&cci_master_info->q_free[QUEUE_0], 0);
-		cci_master_info->status = 0;
-		if (atomic_read(&cci_master_info->done_pending[QUEUE_0]) == 1) {
-			complete(&cci_master_info->report_q[QUEUE_0]);
-			atomic_set(&cci_master_info->done_pending[QUEUE_0], 0);
-		}
-		spin_unlock_irqrestore(
-			&cci_dev->cci_master_info[MASTER_1].lock_q[QUEUE_0],
-			flags);
-	}
-	if (irq_status0 & CCI_IRQ_STATUS_0_I2C_M1_Q1_REPORT_BMSK) {
-		struct cam_cci_master_info *cci_master_info;
-
-		cci_master_info = &cci_dev->cci_master_info[MASTER_1];
-		spin_lock_irqsave(
-			&cci_dev->cci_master_info[MASTER_1].lock_q[QUEUE_1],
-			flags);
-		atomic_set(&cci_master_info->q_free[QUEUE_1], 0);
-		cci_master_info->status = 0;
-		if (atomic_read(&cci_master_info->done_pending[QUEUE_1]) == 1) {
-			complete(&cci_master_info->report_q[QUEUE_1]);
-			atomic_set(&cci_master_info->done_pending[QUEUE_1], 0);
-		}
-		spin_unlock_irqrestore(
-			&cci_dev->cci_master_info[MASTER_1].lock_q[QUEUE_1],
-			flags);
-	}
+	if (irq_status0 & CCI_IRQ_STATUS_0_I2C_M1_Q0_REPORT_BMSK)
+		cam_cci_finish_report(&cci_dev->cci_master_info[MASTER_1],
+			QUEUE_0, false);
+	if (irq_status0 & CCI_IRQ_STATUS_0_I2C_M1_Q1_REPORT_BMSK)
+		cam_cci_finish_report(&cci_dev->cci_master_info[MASTER_1],
+			QUEUE_1, false);
 	if (irq_status1 & CCI_IRQ_STATUS_1_I2C_M0_RD_PAUSE)
 		CAM_DBG(CAM_CCI, "RD_PAUSE ON MASTER_0");
 
@@ -238,14 +226,14 @@ irqreturn_t cam_cci_irq(int irq_num, void *data)
 	}
 	if (irq_status0 & CCI_IRQ_STATUS_0_I2C_M1_ERROR_BMSK) {
 		cci_dev->cci_master_info[MASTER_1].status = -EINVAL;
-		if (irq_status0 & CCI_IRQ_STATUS_0_I2C_M0_NACK_ERROR_BMSK)
+		if (irq_status0 & CCI_IRQ_STATUS_0_I2C_M1_NACK_ERROR_BMSK)
 			CAM_ERR(CAM_CCI, "Base:%pK, M1 NACK ERROR: 0x%x",
 				base, irq_status0);
-		if (irq_status0 & CCI_IRQ_STATUS_0_I2C_M0_Q0Q1_ERROR_BMSK)
+		if (irq_status0 & CCI_IRQ_STATUS_0_I2C_M1_Q0Q1_ERROR_BMSK)
 			CAM_ERR(CAM_CCI,
 			"Base:%pK, M1 QUEUE_OVER_UNDER_FLOW OR CMD ERROR:0x%x",
 				base, irq_status0);
-		if (irq_status0 & CCI_IRQ_STATUS_0_I2C_M0_RD_ERROR_BMSK)
+		if (irq_status0 & CCI_IRQ_STATUS_0_I2C_M1_RD_ERROR_BMSK)
 			CAM_ERR(CAM_CCI,
 				"Base:%pK, M1 RD_OVER/UNDER_FLOW ERROR: 0x%x",
 				base, irq_status0);
