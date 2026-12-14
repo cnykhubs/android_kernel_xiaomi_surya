@@ -1,0 +1,62 @@
+// Minimal host substitutes for Android logging, metadata and binder errors.
+#include <cassert>
+#include <cstdint>
+#include <cstdio>
+#include <string>
+#define ALOGE(...)
+#define ALOGI(...)
+#define ALOGW(...)
+#define STATUS_ERROR(...) false
+using android_dataspace = int;
+using android_dataspace_t = int;
+namespace aidl::android::hardware::graphics::common {
+enum class Dataspace { JPEG_R = 1, HEIF_ULTRAHDR = 2 };
+}
+namespace fmt { std::string sprintf(const char*, ...) { return {}; } }
+struct camera_metadata_ro_entry {
+    size_t count;
+    struct { const int32_t* i32; const uint8_t* u8; } data;
+};
+namespace SessionConfigurationUtils {
+@CONSTANTS@
+struct CameraMetadata {
+    camera_metadata_ro_entry streams, pixels;
+    camera_metadata_ro_entry find(int tag) const {
+        return tag == ANDROID_SENSOR_INFO_PIXEL_ARRAY_SIZE ? pixels : streams;
+    }
+};
+int getAppropriateModeTag(int tag, bool) { return tag; }
+@ROUNDING@
+
+bool check(const CameraMetadata& physicalCameraMetadata, bool strictJpeg,
+           int requestedWidth, int requestedHeight, int expectedWidth, int expectedHeight) {
+    const std::string logicalCameraId = "test";
+    int format = HAL_PIXEL_FORMAT_BLOB, dataSpace = HAL_DATASPACE_V0_JFIF;
+    int width, height;
+    assert(roundBufferDimensionNearest(requestedWidth, requestedHeight, format, dataSpace,
+            physicalCameraMetadata, false, &width, &height, false));
+    assert(width == expectedWidth && height == expectedHeight);
+@GUARD@
+    return true;
+}
+
+void exercise(int w, int h) {
+    const int32_t streams[] = {33, w, h, 0, 33, 1920, 1440, 0, 33, 2*w, 2*h, 0};
+    const int32_t pixels[] = {2*w, 2*h};
+    CameraMetadata info{{8, {streams}}, {2, {pixels}}};
+    assert(check(info, false, 2*w, 2*h, 1920, 1440));
+    assert(!check(info, true, 2*w, 2*h, 1920, 1440));
+    assert(check(info, true, w, h, w, h));
+    assert(check(info, true, 1900, 1400, 1920, 1440));
+    info.pixels.count = 0;
+    assert(check(info, true, 2*w, 2*h, 1920, 1440));
+    info.pixels.count = 2;
+    info.streams.count = 12; // Simulated HAL exposing the full size.
+    assert(check(info, true, 2*w, 2*h, 2*w, 2*h));
+}
+}
+int main() {
+    SessionConfigurationUtils::exercise(4624, 3472);
+    SessionConfigurationUtils::exercise(2592, 1940);
+    puts("12 host JPEG cases passed (not an Android build)");
+}

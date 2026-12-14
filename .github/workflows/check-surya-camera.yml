@@ -1,0 +1,33 @@
+name: Surya CameraService host regression
+on:
+  push:
+    paths:
+      - 'test/camera/**'
+      - 'test/build-manifest.xml'
+      - '.github/workflows/check-surya-camera.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  jpeg:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: test
+      - name: Fetch pinned CameraService sources
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          rev=c312a7accf37b3651974b6aac5a85a097705b82f
+          base=services/camera/libcameraservice
+          mkdir -p av/$base/{api2,utils}
+          for src in api2/CameraDeviceClient.cpp utils/SessionConfigurationUtils.{cpp,h}; do
+            gh api "repos/LineageOS/android_frameworks_av/contents/$base/$src?ref=$rev" \
+              -H 'Accept: application/vnd.github.raw+json' > "av/$base/$src"
+          done
+      - name: Verify patch and test JPEG sizing with host stubs
+        run: python3 test/camera/verify.py av

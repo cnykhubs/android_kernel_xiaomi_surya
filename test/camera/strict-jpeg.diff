@@ -1,0 +1,74 @@
+--- a/services/camera/libcameraservice/api2/CameraDeviceClient.cpp
++++ b/services/camera/libcameraservice/api2/CameraDeviceClient.cpp
+@@ -1005,6 +1005,10 @@
+
+     OutputStreamInfo streamInfo;
+     bool isStreamInfoValid = false;
++    // Strict sizing only restricts the Surya test app; never grant client privileges.
++    const bool strictJpeg = !mPrivilegedClient &&
++            android::base::StartsWith(getPackageName() + ".", "id.surya.aperture.") &&
++            android::base::GetProperty("ro.product.device", "") == "surya";
+     const std::vector<int32_t> &sensorPixelModesUsed =
+             outputConfiguration.getSensorPixelModesUsed();
+
+@@ -1038,7 +1042,7 @@
+                 , mCameraIdStr,
+                 mDevice->infoPhysical(physicalCameraId), sensorPixelModesUsed, dynamicRangeProfile,
+                 streamUseCase, timestampBase, mirrorMode, colorSpace, /*respectSurfaceSize*/false,
+-                mPrivilegedClient);
++                mPrivilegedClient, strictJpeg);
+
+         if (!res.isOk())
+             return res;
+--- a/services/camera/libcameraservice/utils/SessionConfigurationUtils.cpp
++++ b/services/camera/libcameraservice/utils/SessionConfigurationUtils.cpp
+@@ -483,7 +483,8 @@
+         const std::string &logicalCameraId, const CameraMetadata &physicalCameraMetadata,
+         const std::vector<int32_t> &sensorPixelModesUsed, int64_t dynamicRangeProfile,
+         int64_t streamUseCase, int timestampBase, int mirrorMode,
+-        int32_t colorSpace, bool respectSurfaceSize, bool isPriviledgedClient) {
++        int32_t colorSpace, bool respectSurfaceSize, bool isPriviledgedClient,
++        bool strictJpeg) {
+     // bufferProducer must be non-null
+     if (gbp == nullptr) {
+         std::string msg = fmt::sprintf("Camera %s: Surface is NULL", logicalCameraId.c_str());
+@@ -580,6 +581,8 @@
+         // we can use the default stream configuration map
+         foundInMaxRes = true;
+     }
++    const int requestedWidth = width;
++    const int requestedHeight = height;
+     // Round dimensions to the nearest dimensions available for this format.
+     // Only do the rounding if the client doesn't ask to respect the surface
+     // size.
+@@ -592,6 +595,18 @@
+                 logicalCameraId.c_str(), format);
+         ALOGE("%s: %s", __FUNCTION__, msg.c_str());
+         return STATUS_ERROR(CameraService::ERROR_ILLEGAL_ARGUMENT, msg.c_str());
++    }
++    // Reject substituted full-array JPEGs, but keep exact HAL matches and normal rounding.
++    if (strictJpeg && format == HAL_PIXEL_FORMAT_BLOB && dataSpace == HAL_DATASPACE_V0_JFIF &&
++            (width != requestedWidth || height != requestedHeight)) {
++        auto pixels = physicalCameraMetadata.find(ANDROID_SENSOR_INFO_PIXEL_ARRAY_SIZE);
++        if (pixels.count == 2 && pixels.data.i32[0] == requestedWidth &&
++                pixels.data.i32[1] == requestedHeight) {
++            std::string msg = fmt::sprintf("Camera %s: full-array JPEG %dx%d rounded to %dx%d",
++                    logicalCameraId.c_str(), requestedWidth, requestedHeight, width, height);
++            ALOGW("%s: %s", __FUNCTION__, msg.c_str());
++            return STATUS_ERROR(CameraService::ERROR_ILLEGAL_ARGUMENT, msg.c_str());
++        }
+     }
+     if (!SessionConfigurationUtils::isDynamicRangeProfileSupported(dynamicRangeProfile,
+                 physicalCameraMetadata)) {
+--- a/services/camera/libcameraservice/utils/SessionConfigurationUtils.h
++++ b/services/camera/libcameraservice/utils/SessionConfigurationUtils.h
+@@ -112,7 +112,8 @@
+         const std::string &logicalCameraId, const CameraMetadata &physicalCameraMetadata,
+         const std::vector<int32_t> &sensorPixelModesUsed,  int64_t dynamicRangeProfile,
+         int64_t streamUseCase, int timestampBase, int mirrorMode,
+-        int32_t colorSpace, bool respectSurfaceSize, bool isPriviledgedClient=false);
++        int32_t colorSpace, bool respectSurfaceSize, bool isPriviledgedClient=false,
++        bool strictJpeg=false);
+
+ //check if format is 10-bit output compatible
+ bool is10bitCompatibleFormat(int32_t format, android_dataspace_t dataSpace);
