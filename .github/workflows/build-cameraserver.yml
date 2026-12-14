@@ -145,7 +145,18 @@ jobs:
             grep -Ei '(^error:|: error:|missing dependencies|ninja: error|FAILED:|No such|cannot|ValueError|Killed|panic:)' "$RUNNER_TEMP/last.log" | tail -12 | cut -c1-300 | sed 's|^|::error::|' || true
             tail -6 "$log" | cut -c1-280 | sed 's|^|::error::|'
           }
+          # Periodic samples survive even if the runner is terminated before
+          # the failure trap can run. They do not assume that SIGTERM means OOM.
+          (
+            while true; do
+              echo "::notice::Build resource sample $(date -u +%FT%TZ): $(free -m | tail -2 | xargs); $(df -h "$RUNNER_TEMP" | tail -1)"
+              sleep 60 >/dev/null 2>&1
+            done
+          ) &
+          monitor_pid=$!
+          trap 'kill "$monitor_pid" 2>/dev/null || true' EXIT
           trap diagnostics ERR
+          trap 'diagnostics; exit 143' TERM
           if [[ "${{ steps.capacity.outputs.minimal }}" == true ]]; then
             python3 test/camera/complete_inputs.py "$RUNNER_TEMP/android" "$GITHUB_WORKSPACE/reports" "$RUNNER_TEMP/comparison" 2>&1 | tee "$RUNNER_TEMP/soong.log"
           else
