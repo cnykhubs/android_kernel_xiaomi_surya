@@ -1,0 +1,121 @@
+name: Verify Surya QCFA one-boot probe
+on:
+  push:
+    paths: [.github/workflows/stage-qcfa.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Package config-only probe without vendor assets
+        run: |
+          set -eu
+          mkdir probe
+          cat > probe/check.sh <<'EOF'
+          #!/system/bin/sh
+          cd "${0%/*}" || exit 1
+          . ./guard.sh || exit 1
+          [ ! -f status.txt ] || cat status.txt
+          [ ! -f disable ] || echo 'Disabled for next boot'
+          show() {
+              case "$(digest "$2")" in
+                  "$trial") echo "$1: QCFA test" ;;
+                  "$base") echo "$1: stock" ;;
+                  *) echo "$1: unknown/unreadable" ;;
+              esac
+          }
+          show Shell "$cfg"
+          pid=$(getprop init.svc_debug_pid.vendor.camera-provider-2-4)
+          case "$pid" in ''|*[!0-9]*) echo 'Provider PID unavailable' ;; *) show Provider "/proc/$pid/root$cfg" ;; esac
+          echo "Provider state: $(getprop init.svc.vendor.camera-provider-2-4)"
+          # Extract only the largest public JPEG stream per camera. No client logs or device IDs.
+          dumpsys -t 8 media.camera | awk '
+          /Camera HAL device .*static information:/ {id=$5; sub(/^.*\//,"",id); next}
+          /android.scaler.availableStreamConfigurations / {scan=1; area=0; next}
+          scan && $1=="[33" && $4=="OUTPUT" && $2*$3>area {area=$2*$3; size=$2 "x" $3}
+          scan && $1 !~ /^\[/ {if(area) print "Camera " id " JPEG max: " size; scan=0}
+          '
+          EOF
+          cat > probe/customize.sh <<'EOF'
+          #!/system/bin/sh
+          . "$MODPATH/guard.sh" || abort 'Missing guard'
+          compatible || abort 'Requires early KernelSU, Enforcing, surya LOS 22.2 API 35 and matching stock CamX config.'
+          set_perm "$MODPATH/post-mount.sh" 0 0 0755 || abort 'Cannot set permissions'
+          set_perm "$MODPATH/check.sh" 0 0 0755 || abort 'Cannot set permissions'
+          touch "$MODPATH/armed" || abort 'Cannot arm one-shot'
+          ui_print '- Camera experiment for ONE boot. No vendor partition writes.'
+          ui_print '- May disrupt all cameras. Reboot a second time to revert.'
+          ui_print '- Disabled in Manager during the trial is expected. Do not re-enable.'
+          EOF
+          cat > probe/guard.sh <<'EOF'
+          #!/system/bin/sh
+          cfg=/vendor/etc/camera/camxoverridesettings.txt
+          base=f5a6dcb29b8a27e011cac3acae6eda0ab2399202c5e74408a766e934f13ac27b
+          trial=adf188b77e9a1943759de5f7c1b8f7be2a54208e701c605165435bdc7dc97ee4
+          digest() {
+              local line
+              line=$(sha256sum "$1" 2>/dev/null) || return 1
+              echo "${line%% *}"
+          }
+          compatible() {
+              [ "$KSU" = true ] && [ -z "$KSU_LATE_LOAD" ] &&
+              [ "$(getprop ro.product.device)" = surya ] &&
+              [ "$(getprop ro.product.vendor.device)" = surya ] &&
+              [ "$(getprop ro.build.version.sdk)" = 35 ] &&
+              [ "$(getprop ro.lineage.build.version)" = 22.2 ] &&
+              [ "$(getenforce)" = Enforcing ] &&
+              [ -f "$cfg" ] && [ ! -L "$cfg" ] && [ "$(digest "$cfg")" = "$base" ]
+          }
+          EOF
+          cat > probe/module.prop <<'EOF'
+          id=surya_qcfa_probe
+          name=Surya QCFA - One Boot Test
+          version=1.0-test
+          versionCode=1
+          author=Surya Camera Project
+          description=Experimental CamX full-size enumeration on LineageOS 22.2 surya. Disables itself before a single temporary mount. Reboot again to restore stock. No guarantee of full-resolution capture.
+          EOF
+          cat > probe/post-mount.sh <<'EOF'
+          #!/system/bin/sh
+          cd "${0%/*}" || exit 1
+          umask 077
+          [ -f armed ] && [ ! -e disable ] || exit 0
+          # Consume the opt-in before doing anything to CamX, even if a later step fails.
+          touch disable && rm armed || exit 1
+          exec >status.txt 2>&1
+          . ./guard.sh || exit 1
+          compatible || { echo 'Skipped: compatibility check failed'; exit 0; }
+          case "$(getprop init.svc.vendor.camera-provider-2-4)" in
+              ''|stopped) ;;
+              *) echo 'Skipped: camera provider already started'; exit 0 ;;
+          esac
+          ctx=$(/system/bin/ls -Zd "$cfg" | awk '{print $1}')
+          case "$ctx" in u:object_r:*:s0) ;; *) echo 'Skipped: unknown file context'; exit 0 ;; esac
+          copy="$PWD/camx-probe.txt"
+          [ ! -e "$copy" ] && [ ! -L "$copy" ] || exit 1
+          sed 's/^#exposeFullSizeForQCFA=FALSE$/exposeFullSizeForQCFA=TRUE/' "$cfg" > "$copy" || exit 1
+          [ "$(digest "$copy")" = "$trial" ] || { echo 'Bad output hash'; exit 1; }
+          chmod 0444 "$copy" && /system/bin/chcon "$ctx" "$copy" || exit 1
+          [ "$(digest "$cfg")" = "$base" ] || exit 1
+          /system/bin/mount -o bind "$copy" "$cfg" || { echo 'Bind failed'; exit 1; }
+          if [ "$(digest "$cfg")" != "$trial" ]; then
+              /system/bin/umount "$cfg"
+              echo 'Mount verification failed'
+              exit 1
+          fi
+          echo 'Temporary QCFA mount verified at post-mount; reboot to revert.'
+          EOF
+          for script in probe/*.sh; do sh -n "$script"; done
+          python3 - <<'PY'
+          import zipfile, pathlib
+          with zipfile.ZipFile('Surya-QCFA-OneBoot-v1.zip','w') as z:
+              for f in sorted(pathlib.Path('probe').iterdir()):
+                  z.writestr(zipfile.ZipInfo(f.name), f.read_bytes())
+          PY
+          echo 'c2ced371e8d9479fefeb01e534abf4b346c8e5b6acf9fd411e3b75e58f8f1c55  Surya-QCFA-OneBoot-v1.zip' | sha256sum -c
+          unzip -t Surya-QCFA-OneBoot-v1.zip
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Surya-QCFA-extract-first
+          path: Surya-QCFA-OneBoot-v1.zip
