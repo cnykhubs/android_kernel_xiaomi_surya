@@ -1,0 +1,26 @@
+name: Stage verified release assets
+on:
+  push:
+    branches: [arena/510b2714-android-kernel-xiaomi-surya]
+    paths: [.github/workflows/stage-release.yml]
+permissions:
+  contents: write
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify and upload the two draft assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=surya-aperture-filter-v1.1
+          name=Surya-Aperture-Lens-Filter-v1.1
+          gh api "repos/$GH_REPO/releases/481012559" --jq '. | select(.draft) | .body' | base64 -d > "$name.zip"
+          echo "e135525b30dd48480780eb6197907f02d2fa3576fe92fc3e8053cfabc34bb0ac  $name.zip" | sha256sum -c
+          unzip -p "$name.zip" "$name.apk" > "$name.apk"
+          echo "0f3b2bc5d772669d202252823a10606ab1988ed9ae19b9606688a62ff0f785e8  $name.apk" | sha256sum -c
+          gh release upload "$tag" "$name.apk" "$name.zip"
