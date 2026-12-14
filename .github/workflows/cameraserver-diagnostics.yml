@@ -20,7 +20,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RUN_ID: ${{ inputs.run_id || '49292601161' }}
+          RUN_ID: ${{ inputs.run_id || '49342097387' }}
         run: |
           set -euo pipefail
           [[ "$RUN_ID" =~ ^[0-9]+$ ]]
@@ -33,6 +33,14 @@ jobs:
           import re, sys
           lines = open(sys.argv[1], errors='replace').read().splitlines()
           samples = []
+          for i, line in enumerate(lines):
+              if 'internal error: panic in GenerateBuildActions' in line:
+                  for stack_line in lines[i:i + 55]:
+                      text = stack_line.rsplit('\t', 1)[-1]
+                      if re.search(r'(panic|soong|blueprint|rule_builder|\.go:|goroutine)', text):
+                          safe = re.sub(r'[^A-Za-z0-9_./:() +*,\[\]-]', '', text)[-260:]
+                          print('::warning::Stack ' + safe)
+                  break
           # Extract only actionable build diagnostics, without arbitrary log data.
           errors = []
           for line in lines:
