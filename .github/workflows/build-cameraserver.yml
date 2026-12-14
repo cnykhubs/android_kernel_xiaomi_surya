@@ -5,6 +5,8 @@ on:
       - '.github/workflows/build-cameraserver.yml'
       - 'test/camera/build-platform.sh'
       - 'test/camera/prepare.py'
+      - 'test/camera/verify_radio.py'
+      - 'test/camera/test_radio.py'
       - 'test/camera/minimal.py'
       - 'test/camera/prune_graph.py'
       - 'test/camera/test_prune_graph.py'
@@ -118,6 +120,10 @@ jobs:
           else
             repo sync -c --no-tags --no-clone-bundle --fail-fast -j4
           fi
+          # repo sync skips LFS smudging by default. Kati checks the actual
+          # firmware SHA-1 even for a native-only cameraserver target.
+          git -C vendor/xiaomi/surya lfs pull --include='radio/*'
+          python3 "$GITHUB_WORKSPACE/test/camera/verify_radio.py" vendor/xiaomi/surya
       - name: Reserve swap for Soong graph generation on small runners
         run: |
           set -euo pipefail
