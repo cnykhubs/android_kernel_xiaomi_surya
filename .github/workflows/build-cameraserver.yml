@@ -121,7 +121,14 @@ jobs:
             # prerequisite of cameraserver still fails the Ninja build.
             export ALLOW_MISSING_DEPENDENCIES=true
           fi
-          trap 'grep -E "(error|fatal|missing|failed|FAILED|No such|cannot)" "$RUNNER_TEMP/soong.log" | grep -v "Did you mean" | tail -16 | cut -c1-280 | sed "s|^|::error::|" || true; grep "^error:" "$RUNNER_TEMP/soong.log" | head -8 | cut -c1-210 | sed "s|^|::error::|" || true; tail -6 "$RUNNER_TEMP/soong.log" | cut -c1-280 | sed "s|^|::error::|"' ERR
+          diagnostics() {
+            local log="$RUNNER_TEMP/soong.log"
+            # Keep just the last attempt, not failures already resolved by retry.
+            sed -n '/^::notice::Soong attempt /h; /^::notice::Soong attempt /!H; $x; $p' "$log" > "$RUNNER_TEMP/last.log"
+            grep -Ei '(^error:|: error:|missing dependencies|ninja: error|FAILED:|No such|cannot|ValueError|Killed|panic:)' "$RUNNER_TEMP/last.log" | tail -12 | cut -c1-300 | sed 's|^|::error::|' || true
+            tail -6 "$log" | cut -c1-280 | sed 's|^|::error::|'
+          }
+          trap diagnostics ERR
           if [[ "${{ steps.capacity.outputs.minimal }}" == true ]]; then
             python3 test/camera/complete_inputs.py "$RUNNER_TEMP/android" "$GITHUB_WORKSPACE/reports" "$RUNNER_TEMP/comparison" 2>&1 | tee "$RUNNER_TEMP/soong.log"
           else

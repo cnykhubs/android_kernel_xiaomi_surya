@@ -32,6 +32,10 @@ def missing(log, remaining):
 def run(root, reports, comparison):
     remaining = set((reports / 'projects.txt').read_text().splitlines())
     remaining -= set((reports / 'native-projects.txt').read_text().splitlines())
+    fallback = [
+        ('test/', 'tools/', 'packages/', 'frameworks/', 'cts', 'device/generic/', 'device/sample'),
+        ('external/',),
+    ]
     for attempt in range(12):
         disk = shutil.disk_usage(root).free // (1024 ** 2)
         print(f'::notice::Soong attempt {attempt + 1}: {disk} MiB free', flush=True)
@@ -49,7 +53,19 @@ def run(root, reports, comparison):
             dest.rename(comparison)
             return
         extra = missing(''.join(errors), remaining)
-        if not extra or len(extra) > 25 or attempt == 11:
+        # Some Go plugins and defaults have no project path in diagnostics.
+        # Expand only for unresolved Soong graph inputs, never compiler/ABI failures.
+        graph_missing = any(re.search(r'unrecognized module type|undefined module|missing dependencies|'
+                                      r'unknown module|does not exist|module .* not found', e)
+                            for e in errors)
+        if not extra and graph_missing and fallback and disk > 30000:
+            group = fallback.pop(0)
+            extra = sorted(path for path in remaining if path.startswith(group)
+                           and not path.startswith(('external/chromium-webview', 'external/linux-firmware',
+                                                    'external/noto-fonts', 'test/mlts/models')))
+        elif len(extra) > 25:
+            sys.exit(proc.returncode)
+        if not extra or attempt == 11:
             sys.exit(proc.returncode)
         print('::notice::Adding pinned inputs: ' + ', '.join(extra), flush=True)
         with (reports / 'extra-projects.txt').open('a') as log:

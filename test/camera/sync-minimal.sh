@@ -16,7 +16,8 @@ sparse_toolchain() {
     # Android.bp uses module types registered by Go plugins outside the
     # versioned binary folders. Include their complete source directories.
     local -a plugins
-    mapfile -t plugins < <(git -C "$path" ls-tree -r --name-only "$rev" |         sed -n 's|/[^/]*\.go$||p' | sort -u)
+    mapfile -t plugins < <(git -C "$path" ls-tree -r --name-only "$rev" |
+        sed -n 's|/[^/]*\.go$||p' | sort -u)
     git -C "$path" sparse-checkout set "$folder" "${plugins[@]}"
     git -C "$path" checkout -q --detach "$rev"
     test -d "$path/$folder/bin"

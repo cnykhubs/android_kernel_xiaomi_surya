@@ -8,7 +8,9 @@ from pathlib import Path
 TREES = '''build system bootable hardware device/generic/common device/qcom device/lineage device/xiaomi vendor
 frameworks/wilhelm frameworks/rs development
 frameworks/av frameworks/native frameworks/base frameworks/hardware frameworks/libs
-frameworks/proto_logging frameworks/minikin frameworks/opt/telephony packages/modules
+frameworks/proto_logging frameworks/minikin frameworks/opt/telephony frameworks/opt/net packages/modules
+test/app_compat/csuite test/suite_harness platform_testing test/vts test/mts
+tools/tradefederation tools/asuite sdk frameworks/ex packages/services
 packages/providers/MediaProvider packages/services/Car
 bionic art libcore libnativehelper dalvik lineage-sdk kernel/configs toolchain/pgo-profiles device/common
 kernel/xiaomi/surya tools/metalava tools/treble tools/extract-utils
