@@ -55,8 +55,8 @@ successful preflight is not a successful Android build. Inspect the job steps:
 below 65 GiB free the job stops. Between 65 and 250 GiB it uses a reduced
 checkout with sparse Linux toolchains. In that disposable checkout, Finder's
 `.find-ignore` markers exclude `frameworks/base/tests`,
-`frameworks/base/core/tests`, the unrelated `CarDocumentsUI` app and ART test
-subdirectories containing Blueprint files from source discovery. The required
+`frameworks/base/core/tests`, `packages/services/Car/packages` (automotive apps)
+and ART test subdirectories containing Blueprint files from source discovery. The required
 `art/test/Android.bp` exports and all source data remain available.
 `pruned-graph.txt` records the excluded directories and Blueprint counts. This
 is an experiment, not evidence those modules are unneeded; a missing dependency
