@@ -19,19 +19,23 @@ int cam_cci_init(struct v4l2_subdev *sd,
 	uint8_t i = 0, j = 0;
 	int32_t rc = 0;
 	struct cci_device *cci_dev;
-	enum cci_i2c_master_t master = c_ctrl->cci_info->cci_i2c_master;
+	enum cci_i2c_master_t master;
 	struct cam_ahb_vote ahb_vote;
 	struct cam_axi_vote axi_vote;
 	struct cam_hw_soc_info *soc_info = NULL;
 	void __iomem *base = NULL;
 
 	cci_dev = v4l2_get_subdevdata(sd);
-	if (!cci_dev || !c_ctrl) {
+	if (!cci_dev || !c_ctrl || !c_ctrl->cci_info) {
 		CAM_ERR(CAM_CCI, "failed: invalid params %pK %pK",
 			cci_dev, c_ctrl);
 		rc = -EINVAL;
 		return rc;
 	}
+
+	master = c_ctrl->cci_info->cci_i2c_master;
+	if (master < MASTER_0 || master >= MASTER_MAX)
+		return -EINVAL;
 
 	soc_info = &cci_dev->soc_info;
 	base = soc_info->reg_map[0].mem_base;
@@ -48,33 +52,34 @@ int cam_cci_init(struct v4l2_subdev *sd,
 	if (cci_dev->ref_count++) {
 		CAM_DBG(CAM_CCI, "ref_count %d", cci_dev->ref_count);
 		CAM_DBG(CAM_CCI, "master %d", master);
-		if (master < MASTER_MAX && master >= 0) {
-			mutex_lock(&cci_dev->cci_master_info[master].mutex);
-			flush_workqueue(cci_dev->write_wq[master]);
-			/* Re-initialize the completion */
-			reinit_completion(
-			&cci_dev->cci_master_info[master].reset_complete);
-			reinit_completion(
-			&cci_dev->cci_master_info[master].rd_done);
-			for (i = 0; i < NUM_QUEUES; i++)
-				reinit_completion(
-				&cci_dev->cci_master_info[master].report_q[i]);
-			/* Set reset pending flag to TRUE */
-			cci_dev->cci_master_info[master].reset_pending = TRUE;
-			/* Set proper mask to RESET CMD address */
-			if (master == MASTER_0)
-				cam_io_w_mb(CCI_M0_RESET_RMSK,
-					base + CCI_RESET_CMD_ADDR);
-			else
-				cam_io_w_mb(CCI_M1_RESET_RMSK,
-					base + CCI_RESET_CMD_ADDR);
-			/* wait for reset done irq */
-			rc = wait_for_completion_timeout(
+		/* Async writers take the master mutex too. */
+		for (i = 0; i < NUM_QUEUES; i++)
+			flush_workqueue(cci_dev->write_wq[i]);
+		mutex_lock(&cci_dev->cci_master_info[master].mutex);
+		reinit_completion(&cci_dev->cci_master_info[master].reset_complete);
+		reinit_completion(&cci_dev->cci_master_info[master].rd_done);
+		for (i = 0; i < NUM_QUEUES; i++)
+			reinit_completion(&cci_dev->cci_master_info[master].report_q[i]);
+		/* Set reset pending flag to TRUE */
+		cci_dev->cci_master_info[master].reset_pending = TRUE;
+		/* Set proper mask to RESET CMD address */
+		if (master == MASTER_0)
+			cam_io_w_mb(CCI_M0_RESET_RMSK,
+				base + CCI_RESET_CMD_ADDR);
+		else
+			cam_io_w_mb(CCI_M1_RESET_RMSK,
+				base + CCI_RESET_CMD_ADDR);
+		/* wait for reset done irq */
+		rc = wait_for_completion_timeout(
 			&cci_dev->cci_master_info[master].reset_complete,
-				CCI_TIMEOUT);
-			if (rc <= 0)
-				CAM_ERR(CAM_CCI, "wait failed %d", rc);
-			mutex_unlock(&cci_dev->cci_master_info[master].mutex);
+			CCI_TIMEOUT);
+		/* Reset invalidates the programmed I2C timing. */
+		cci_dev->i2c_freq_mode[master] = I2C_MAX_MODES;
+		mutex_unlock(&cci_dev->cci_master_info[master].mutex);
+		if (!rc) {
+			CAM_ERR(CAM_CCI, "master %d reset timed out", master);
+			cci_dev->ref_count--;
+			return -ETIMEDOUT;
 		}
 		return 0;
 	}
@@ -87,8 +92,11 @@ int cam_cci_init(struct v4l2_subdev *sd,
 
 	rc = cam_cpas_start(cci_dev->cpas_handle,
 		&ahb_vote, &axi_vote);
-	if (rc != 0)
-		CAM_ERR(CAM_CCI, "CPAS start failed");
+	if (rc) {
+		CAM_ERR(CAM_CCI, "CPAS start failed: %d", rc);
+		cci_dev->ref_count--;
+		return rc;
+	}
 
 	cam_cci_get_clk_rates(cci_dev, c_ctrl);
 
@@ -380,7 +388,8 @@ int cam_cci_parse_dt_info(struct platform_device *pdev,
 
 int cam_cci_soc_release(struct cci_device *cci_dev)
 {
-	uint8_t i = 0, rc = 0;
+	uint8_t i;
+	int rc;
 	struct cam_hw_soc_info *soc_info =
 		&cci_dev->soc_info;
 
