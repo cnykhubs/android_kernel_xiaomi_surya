@@ -134,6 +134,10 @@ jobs:
             # Soong defers missing dependencies in unrelated modules. Any missing
             # prerequisite of cameraserver still fails the Ninja build.
             export ALLOW_MISSING_DEPENDENCIES=true
+            # Soong is a Go program. Bound its GC-managed memory before the
+            # runner exhausts RAM and swap; this is a soft limit, not a fix
+            # for graphs whose live data alone exceeds available memory.
+            export GOMEMLIMIT=10GiB GOGC=50
           fi
           diagnostics() {
             echo "::notice::$(free -m | tail -2 | xargs)"
@@ -143,13 +147,14 @@ jobs:
             sed -n '/^::notice::Soong attempt /h; /^::notice::Soong attempt /!H; $x; $p' "$log" > "$RUNNER_TEMP/last.log"
             grep -i -A22 -m1 -E 'panic|cannot be nil' "$RUNNER_TEMP/last.log" | cut -c1-200 | sed 's|^|::error::|' || true
             grep -Ei '(^error:|: error:|missing dependencies|ninja: error|FAILED:|No such|cannot|ValueError|Killed|panic:)' "$RUNNER_TEMP/last.log" | tail -12 | cut -c1-300 | sed 's|^|::error::|' || true
-            tail -6 "$log" | cut -c1-280 | sed 's|^|::error::|'
+            tail -6 "$log" | cut -c1-280 | sed 's|^|::notice::Recent build output: |'
           }
           # Periodic samples survive even if the runner is terminated before
           # the failure trap can run. They do not assume that SIGTERM means OOM.
           (
             while true; do
               echo "::notice::Build resource sample $(date -u +%FT%TZ): $(free -m | tail -2 | xargs); $(df -h "$RUNNER_TEMP" | tail -1)"
+              ps -eo pid,ppid,rss,comm --sort=-rss | head -6 || true
               sleep 60 >/dev/null 2>&1
             done
           ) &
