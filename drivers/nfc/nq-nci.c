@@ -255,6 +255,19 @@ out:
 	return ret;
 }
 
+/*
+ * Only retry a standby NACK for the idempotent keep-config reset.
+ * Never replay data, proprietary commands or download packets.
+ */
+static bool nqx_can_retry_reset(struct nqx_dev *dev, const u8 *cmd,
+	size_t len, int rc)
+{
+	return rc == -ENOTCONN && len == NCI_RESET_CMD_LEN &&
+		cmd[0] == 0x20 && cmd[1] == 0 && cmd[2] == 1 && cmd[3] == 0 &&
+		READ_ONCE(dev->nfc_ven_enabled) && gpio_get_value(dev->en_gpio) &&
+		gpio_is_valid(dev->firm_gpio) && !gpio_get_value(dev->firm_gpio);
+}
+
 static ssize_t nfc_write(struct file *filp, const char __user *buf,
 				size_t count, loff_t *offset)
 {
@@ -282,6 +295,11 @@ static ssize_t nfc_write(struct file *filp, const char __user *buf,
 	}
 
 	ret = i2c_master_send(nqx_dev->client, tmp, count);
+	if (nqx_can_retry_reset(nqx_dev, tmp, count, ret)) {
+		usleep_range(1000, 1100);
+		if (nqx_can_retry_reset(nqx_dev, tmp, count, ret))
+			ret = i2c_master_send(nqx_dev->client, tmp, count);
+	}
 	if (ret != count) {
 		dev_err(&nqx_dev->client->dev,
 		"%s: failed to write %d\n", __func__, ret);
@@ -324,8 +342,9 @@ static int nqx_standby_write(struct nqx_dev *nqx_dev,
 				"%s: write failed, Maybe in Standby Mode - Retry(%d)\n",
 				 __func__, retry_cnt);
 			usleep_range(1000, 1100);
-		} else if (ret == len)
-			break;
+		} else {
+			return ret == len ? ret : -EIO;
+		}
 	}
 	return ret;
 }
@@ -793,132 +812,77 @@ static const struct file_operations nfc_dev_fops = {
 };
 
 /*
- * function: get_nfcc_hw_info()
- *
- * @client:                     pointer to i2c_client
- * @nqx_dev:                    pointer to nqx_dev structure
- * @nci_reset_rsp_payload_len:  payload length of NCI reset cmd
- *
- * Retrieves NFCC HW information based on the type of NFC chip
- * used on the device. Depending on the nci_reset_rsp_payload_len
- * value, core INIT command will be sent.
- *
- * NFC HW               NCI version     Send Core INIT cmd
- * NQ3xx or old         1.0             Yes
- * NQ4xx                2.0             No
- * Sn1x0x               2.0             No
- *
- * Return:      error codes in case of any failure,
- *              number of bytes read otherwise
+ * Read the actual NCI packet length instead of assuming a fixed trailer
+ * position for every NFCC revision. The caller provides a full NCI buffer.
  */
-static int get_nfcc_hw_info(struct i2c_client *client,
-		struct nqx_dev *nqx_dev, char nci_reset_rsp_payload_len)
+static int nqx_read_core_packet(struct i2c_client *client, u8 *buf,
+	u8 type, u8 opcode)
 {
-	int ret = 0;
+	int rc, len;
 
-	char *nci_init_cmd = NULL;
-	char *nci_init_rsp = NULL;
-	char *nci_reset_ntf = NULL;
-	char *nfcc_hw_info = NULL;
-	unsigned char nfcc_hw_info_len = 0;
+	rc = i2c_master_recv(client, buf, NCI_HEADER_LEN);
+	if (rc != NCI_HEADER_LEN)
+		return rc < 0 ? rc : -EIO;
 
-	nci_init_cmd = kzalloc(NCI_INIT_CMD_LEN + 1, GFP_DMA | GFP_KERNEL);
-	if (!nci_init_cmd) {
-		ret = -ENOMEM;
-		goto err_nfcc_hw_info;
+	len = buf[NCI_PAYLOAD_LENGTH_INDEX];
+	if (buf[0] != type || buf[1] != opcode || !len)
+		return -EPROTO;
+
+	rc = i2c_master_recv(client, buf + NCI_HEADER_LEN, len);
+	if (rc != len)
+		return rc < 0 ? rc : -EIO;
+
+	return len;
+}
+
+static int nqx_wait_for_packet(struct nqx_dev *dev)
+{
+	int rc = is_data_available_for_read(dev);
+
+	if (rc > 0)
+		return 0;
+	nqx_disable_irq(dev);
+	return rc ?: -ETIMEDOUT;
+}
+
+static int get_nfcc_hw_info(struct i2c_client *client, struct nqx_dev *dev,
+	u8 *buf, int reset_len)
+{
+	struct nqx_devinfo *info = &dev->nqx_info.info;
+	bool nci1 = reset_len == NCI_1_0_RESET_RSP_PAYLOAD_LEN;
+	int rc, len;
+	u8 *end;
+
+	/*
+	 * NCI 1.x reports the version in CORE_INIT_RSP, NCI 2.x in
+	 * CORE_RESET_NTF. Reuse the DMA-capable reset response buffer.
+	 */
+	if (nci1) {
+		buf[0] = 0x20;
+		buf[1] = 0x01;
+		buf[2] = 0;
+		rc = nqx_standby_write(dev, buf, NCI_INIT_CMD_LEN);
+		if (rc != NCI_INIT_CMD_LEN)
+			return rc < 0 ? rc : -EIO;
 	}
 
-	nci_init_rsp = kzalloc(NCI_INIT_RSP_LEN + 1,  GFP_DMA | GFP_KERNEL);
-	if (!nci_init_rsp) {
-		ret = -ENOMEM;
-		goto err_nfcc_hw_info;
-	}
+	rc = nqx_wait_for_packet(dev);
+	if (rc)
+		return rc;
 
-	nci_reset_ntf = kzalloc(NCI_RESET_NTF_LEN + 1,  GFP_DMA | GFP_KERNEL);
-	if (!nci_reset_ntf) {
-		ret = -ENOMEM;
-		goto err_nfcc_hw_info;
-	}
+	len = nci1 ? nqx_read_core_packet(client, buf, 0x40, 0x01) :
+		nqx_read_core_packet(client, buf, 0x60, 0x00);
+	if (len < 0)
+		return len;
+	if (len < NFCC_HW_CHIP_ID_OFFSET + 1 || (nci1 && buf[NCI_HEADER_LEN]))
+		return -EPROTO;
 
-	if (nci_reset_rsp_payload_len == NCI_1_0_RESET_RSP_PAYLOAD_LEN) {
-		/*
-		 * Chipset is NQ330 or older.
-		 * Send core INIT command to get HW info.
-		 */
-		nci_init_cmd[0] = 0x20;
-		nci_init_cmd[1] = 0x01;
-		nci_init_cmd[2] = 0x00;
-		ret = nqx_standby_write(nqx_dev, nci_init_cmd,
-					NCI_INIT_CMD_LEN);
-		if (ret < 0) {
-			dev_err(&client->dev,
-			"%s: - i2c_master_send failed for Core INIT\n",
-					__func__);
-			goto err_nfcc_hw_info;
-		}
-
-		ret = is_data_available_for_read(nqx_dev);
-		if (ret <= 0) {
-			nqx_disable_irq(nqx_dev);
-			goto err_nfcc_hw_info;
-		}
-
-		/* Read Response of INIT command */
-		ret = i2c_master_recv(client, nci_init_rsp, NCI_INIT_RSP_LEN);
-		if (ret < 0) {
-			dev_err(&client->dev,
-			"%s: - i2c_master_recv get INIT rsp Error\n",
-					__func__);
-			goto err_nfcc_hw_info;
-		}
-		nfcc_hw_info = nci_init_rsp;
-	} else {
-		/*
-		 * Chipset is NQ4xx or later.
-		 * Retrieve NTF data from wait queue.
-		 */
-		ret = is_data_available_for_read(nqx_dev);
-		if (ret <= 0) {
-			nqx_disable_irq(nqx_dev);
-			goto err_nfcc_hw_info;
-		}
-
-		/* Read Notification of RESET command */
-		ret = i2c_master_recv(client, nci_reset_ntf, NCI_RESET_NTF_LEN);
-		if (ret < 0) {
-			dev_err(&client->dev,
-			"%s: - i2c_master_recv get RESET ntf Error\n",
-					__func__);
-			goto err_nfcc_hw_info;
-		}
-		nfcc_hw_info = nci_reset_ntf;
-	}
-
-	/* Save NFCC HW info */
-	nfcc_hw_info_len =
-		NCI_HEADER_LEN + nfcc_hw_info[NCI_PAYLOAD_LENGTH_INDEX];
-	if (nfcc_hw_info_len > PAYLOAD_HEADER_LENGTH) {
-		nqx_dev->nqx_info.info.chip_type =
-			nfcc_hw_info[nfcc_hw_info_len -
-					NFCC_HW_CHIP_ID_OFFSET];
-		nqx_dev->nqx_info.info.rom_version =
-			nfcc_hw_info[nfcc_hw_info_len -
-					NFCC_HW_ROM_VER_OFFSET];
-		nqx_dev->nqx_info.info.fw_major =
-			nfcc_hw_info[nfcc_hw_info_len -
-					NFCC_HW_MAJOR_NO_OFFSET];
-		nqx_dev->nqx_info.info.fw_minor =
-			nfcc_hw_info[nfcc_hw_info_len -
-					NFCC_HW_MINOR_NO_OFFSET];
-	}
-
-err_nfcc_hw_info:
-
-	kfree(nci_reset_ntf);
-	kfree(nci_init_rsp);
-	kfree(nci_init_cmd);
-
-	return ret;
+	end = buf + NCI_HEADER_LEN + len;
+	info->chip_type = end[-NFCC_HW_CHIP_ID_OFFSET];
+	info->rom_version = end[-NFCC_HW_ROM_VER_OFFSET];
+	info->fw_major = end[-NFCC_HW_MAJOR_NO_OFFSET];
+	info->fw_minor = end[-NFCC_HW_MINOR_NO_OFFSET];
+	return 0;
 }
 
 /* Check for availability of NQ_ NFC controller hardware */
@@ -928,7 +892,7 @@ static int nfcc_hw_check(struct i2c_client *client, struct nqx_dev *nqx_dev)
 
 	unsigned int enable_gpio = nqx_dev->en_gpio;
 	char *nci_reset_cmd = NULL;
-	char *nci_reset_rsp = NULL;
+	u8 *nci_reset_rsp = NULL;
 	char *nci_get_version_cmd = NULL;
 	char *nci_get_version_rsp = NULL;
 
@@ -938,7 +902,8 @@ static int nfcc_hw_check(struct i2c_client *client, struct nqx_dev *nqx_dev)
 		goto done;
 	}
 
-	nci_reset_rsp = kzalloc(NCI_RESET_RSP_LEN + 1,  GFP_DMA | GFP_KERNEL);
+	nci_reset_rsp = kzalloc(NCI_HEADER_LEN + PAYLOAD_LENGTH_MAX,
+				GFP_DMA | GFP_KERNEL);
 	if (!nci_reset_rsp) {
 		ret = -ENOMEM;
 		goto done;
@@ -975,6 +940,8 @@ static int nfcc_hw_check(struct i2c_client *client, struct nqx_dev *nqx_dev)
 	nci_reset_cmd[3] = 0x00;
 	/* send NCI CORE RESET CMD with Keep Config parameters */
 	ret = i2c_master_send(client, nci_reset_cmd, NCI_RESET_CMD_LEN);
+	if (ret >= 0 && ret != NCI_RESET_CMD_LEN)
+		goto err_nfcc_hw_check;
 	if (ret < 0) {
 		dev_err(&client->dev,
 		"%s: - i2c_master_send core reset Error\n", __func__);
@@ -999,7 +966,7 @@ static int nfcc_hw_check(struct i2c_client *client, struct nqx_dev *nqx_dev)
 		ret = i2c_master_send(client, nci_get_version_cmd,
 						NCI_GET_VERSION_CMD_LEN);
 
-		if (ret < 0) {
+		if (ret != NCI_GET_VERSION_CMD_LEN) {
 			dev_err(&client->dev,
 				"%s: - i2c_master_send get version cmd Error\n",
 				__func__);
@@ -1010,7 +977,7 @@ static int nfcc_hw_check(struct i2c_client *client, struct nqx_dev *nqx_dev)
 
 		ret = i2c_master_recv(client, nci_get_version_rsp,
 						NCI_GET_VERSION_RSP_LEN);
-		if (ret < 0) {
+		if (ret != NCI_GET_VERSION_RSP_LEN) {
 			dev_err(&client->dev,
 				"%s: - i2c_master_recv get version rsp Error\n",
 				__func__);
@@ -1027,41 +994,22 @@ static int nfcc_hw_check(struct i2c_client *client, struct nqx_dev *nqx_dev)
 		}
 		goto err_nfcc_reset_failed;
 	}
-	ret = is_data_available_for_read(nqx_dev);
-	if (ret <= 0) {
-		nqx_disable_irq(nqx_dev);
+	ret = nqx_wait_for_packet(nqx_dev);
+	if (ret)
+		goto err_nfcc_hw_check;
+
+	ret = nqx_read_core_packet(client, nci_reset_rsp, 0x40, 0x00);
+	if ((ret != 1 && ret != NCI_1_0_RESET_RSP_PAYLOAD_LEN) ||
+	    nci_reset_rsp[NCI_HEADER_LEN]) {
+		dev_err(&client->dev, "Invalid CORE_RESET response: %d\n", ret);
 		goto err_nfcc_hw_check;
 	}
 
-	/* Read Header of RESET command */
-	ret = i2c_master_recv(client, nci_reset_rsp, NCI_HEADER_LEN);
-	if (ret != NCI_HEADER_LEN) {
-		dev_err(&client->dev,
-		"%s: - i2c_master_recv get RESET rsp header Error\n", __func__);
+	ret = get_nfcc_hw_info(client, nqx_dev, nci_reset_rsp, ret);
+	if (ret) {
+		dev_err(&client->dev, "NFCC identification failed: %d\n", ret);
 		goto err_nfcc_hw_check;
 	}
-
-	ret = i2c_master_recv(client, &nci_reset_rsp[NCI_PAYLOAD_START_INDEX],
-				nci_reset_rsp[NCI_PAYLOAD_LENGTH_INDEX]);
-	if (ret != nci_reset_rsp[NCI_PAYLOAD_LENGTH_INDEX]) {
-		dev_err(&client->dev,
-		"%s: - i2c_master_recv get RESET rsp data Error\n", __func__);
-		goto err_nfcc_hw_check;
-	}
-
-	/* Retrieve NFCC HW info */
-	ret = get_nfcc_hw_info(client, nqx_dev,
-			nci_reset_rsp[NCI_PAYLOAD_LENGTH_INDEX]);
-	if (ret < 0) {
-		dev_err(&client->dev,
-			"%s: - Error in getting NFCC HW info\n", __func__);
-		goto err_nfcc_hw_check;
-	}
-
-	dev_dbg(&client->dev,
-		"%s: - nq - reset cmd answer : NfcNciRx %x %x %x\n",
-		__func__, nci_reset_rsp[0],
-		nci_reset_rsp[1], nci_reset_rsp[2]);
 
 err_nfcc_reset_failed:
 	dev_dbg(&nqx_dev->client->dev, "NQ NFCC chip_type = %x\n",
@@ -1072,6 +1020,10 @@ err_nfcc_reset_failed:
 		nqx_dev->nqx_info.info.fw_minor);
 
 	switch (nqx_dev->nqx_info.info.chip_type) {
+	case NFCC_NQ_210:
+	case NFCC_NQ_220:
+		dev_dbg(&client->dev, "NQ2xx controller\n");
+		break;
 	case NFCC_NQ_310:
 		dev_dbg(&client->dev,
 		"%s: ## NFCC == NQ310 ##\n", __func__);
@@ -1090,8 +1042,8 @@ err_nfcc_reset_failed:
 		"%s: ## NFCC == SN100x ##\n", __func__);
 		break;
 	default:
-		dev_err(&client->dev,
-		"%s: - NFCC HW not Supported\n", __func__);
+		dev_warn(&client->dev, "Unrecognized NFCC chip 0x%02x, using generic path\n",
+			nqx_dev->nqx_info.info.chip_type);
 		break;
 	}
 
