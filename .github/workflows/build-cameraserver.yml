@@ -23,23 +23,36 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: test
-      - name: Check matching HAL builds and stock cameraserver without executing them
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Measure cold build capacity
+        id: capacity
         run: |
           set -euo pipefail
-          mkdir reports "$RUNNER_TEMP/hw"
-          vendor=TheMuppets/proprietary_vendor_xiaomi_surya
-          rev=1278b9adebc628d86a4943654449959f75599416
-          for file in camera.qcom.so com.qti.chi.override.so; do
-            gh api "repos/$vendor/contents/proprietary/vendor/lib64/hw/$file?ref=$rev" \
-              -H 'Accept: application/vnd.github.raw+json' > "$RUNNER_TEMP/hw/$file"
-          done
-          python3 test/camera/prepare.py reports/manifest.xml --vendor "$RUNNER_TEMP/hw" | tee reports/vendor.txt
+          mkdir reports
+          disk=$(df -B1 --output=avail "$RUNNER_TEMP" | tail -1)
+          ram=$(awk '/MemTotal/ {print $2}' /proc/meminfo)
+          echo "Free disk: $((disk/1048576)) MiB, physical RAM: $((ram/1024)) MiB, CPUs: $(nproc)" | tee reports/capacity.txt
+          echo "::notice::$(cat reports/capacity.txt)"
+          cat reports/capacity.txt >> "$GITHUB_STEP_SUMMARY"
+          # Conservative budget for a complete cold checkout, git objects and Soong intermediates.
+          if (( disk < 250*1024*1024*1024 )); then
+            echo '::warning::Cold platform build skipped: below 250 GiB disk budget. No executable produced.'
+            echo 'Cold sync and compilation skipped; no executable produced.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'ready=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Pin platform manifest and check stock cameraserver
+        run: |
+          set -euo pipefail
+          trap 'tail -4 "$RUNNER_TEMP/elf.err" | sed "s|^|::error::|"' ERR
+          exec 2>"$RUNNER_TEMP/elf.err"
+          python3 test/camera/prepare.py reports/manifest.xml
           python3 test/camera/elf_check.py --report reports/stock.json
       - name: Initialize standalone pinned source manifest
         run: |
           set -euo pipefail
+          trap 'echo "::error::repo init failed at line $LINENO"; tail -4 "$RUNNER_TEMP/repo.err" | sed "s|^|::error::|"' ERR
+          exec 2>"$RUNNER_TEMP/repo.err"
           rev=83eb32ef8758d5f89bdc7237b7513e40cadd1409
           tool="$RUNNER_TEMP/repo-tool"
           git init -q "$tool"
@@ -54,23 +67,19 @@ jobs:
             --depth=1 --no-clone-bundle --no-tags </dev/null
           "$tool/repo" list -a -p > "$GITHUB_WORKSPACE/reports/projects.txt"
           test "$(wc -l < "$GITHUB_WORKSPACE/reports/projects.txt")" = 1145
-      - name: Measure cold build capacity
-        id: capacity
+      - name: Match vendor camera libraries to crash Build IDs
         run: |
           set -euo pipefail
-          disk=$(df -B1 --output=avail "$RUNNER_TEMP" | tail -1)
-          ram=$(awk '/MemTotal/ {print $2}' /proc/meminfo)
-          echo "Free disk: $((disk/1048576)) MiB, physical RAM: $((ram/1024)) MiB, CPUs: $(nproc)" | tee reports/capacity.txt
-          echo "::notice::$(cat reports/capacity.txt)"
-          cat reports/capacity.txt >> "$GITHUB_STEP_SUMMARY"
-          # Conservative budget for a complete cold checkout, git objects and Soong intermediates.
-          if (( disk < 250*1024*1024*1024 )); then
-            echo '::warning::Cold platform build skipped: below 250 GiB disk budget. No executable produced.'
-            echo 'Cold sync and compilation skipped; no executable produced.' >> "$GITHUB_STEP_SUMMARY"
-            echo 'ready=false' >> "$GITHUB_OUTPUT"
-          else
-            echo 'ready=true' >> "$GITHUB_OUTPUT"
-          fi
+          trap 'echo "::error::vendor check failed at line $LINENO"; tail -4 "$RUNNER_TEMP/vendor.err" | sed "s|^|::error::|"' ERR
+          exec 2>"$RUNNER_TEMP/vendor.err"
+          vendor="$RUNNER_TEMP/vendor"
+          rev=1278b9adebc628d86a4943654449959f75599416
+          git init -q "$vendor"
+          git -C "$vendor" remote add origin https://github.com/TheMuppets/proprietary_vendor_xiaomi_surya.git
+          git -C "$vendor" fetch --depth=1 --filter=blob:none origin "$rev"
+          hw=proprietary/vendor/lib64/hw
+          git -C "$vendor" restore --source="$rev" --worktree -- "$hw/com.qti.chi.override.so" "$hw/camera.qcom.so"
+          python3 test/camera/prepare.py reports/manifest.xml --vendor "$vendor/$hw" | tee reports/vendor.txt
       - name: Sync platform and vendor inputs
         if: steps.capacity.outputs.ready == 'true'
         run: |
