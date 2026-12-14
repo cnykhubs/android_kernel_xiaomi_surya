@@ -47,15 +47,17 @@ full-size JPEG entries for both lenses.
 candidate vendor project missing from the public XML. It checks the two vendor
 libraries against the crash Build IDs before use. This identifies those two
 libraries, **not** the exact vendor tree used by the nightly. Do not redistribute
-vendor binaries. Only reports, not the vendor checkout, are archived.
+vendor binaries. The vendor checkout is never archived.
 
 The hosted job initializes the manifest, syncs `frameworks/av`, runs host tests,
 and reads the uploaded stock ELF and library map without executing them. A
 successful preflight is not a successful Android build. Inspect the job steps:
-if the temporary volume has less than the conservative 250 GiB cold checkout
-budget, the full platform sync and both Soong builds are **skipped**. This is a
-budget, not a measured minimum. `cameraserver-preflight-reports` contains no
-executable. The standard runner cannot be assumed to provide this much disk.
+below 65 GiB free the job stops. Between 65 and 250 GiB it uses a reduced
+checkout with sparse Linux toolchains. `complete_inputs.py` can sync additional
+pinned projects on the same runner if Soong reports missing paths. Missing
+modules are deferred to Ninja (`ALLOW_MISSING_DEPENDENCIES=true`); missing
+inputs on the actual target path must still fail the build. Larger runners use
+the full manifest. `cameraserver-preflight-reports` contains no executable.
 
 For a separate disposable Android tree that is **already populated**, use the
 manifest from the report or generate it with `prepare.py`. The standalone XML
@@ -78,3 +80,23 @@ architecture, interpreter, Android API, direct dependencies in load order, and
 no new imported symbols. The patched ELF must also differ from the baseline
 and contain the RAW guard diagnostic. Static checks cannot prove runtime ABI
 compatibility, proprietary pipeline support, or that a capture will succeed.
+
+## One-boot packaging
+
+Only after **both** platform builds and ELF checks pass, `package.py` reads
+`baseline` and `patched` from the same result directory, rechecks the pair,
+and creates `Surya-CameraService-OneBoot.zip`. The Actions artifact is a
+wrapper, **not** the module. Never install source files, a development
+archive, an old QCFA probe, or a raw `cameraserver` binary.
+
+The trial is for early KernelSU Next, SELinux Enforcing, the exact surya
+nightly and unmodified CamX settings. Do not combine it with other camera
+modules. It consumes `armed` and creates `disable` before trying a bind mount;
+it does not restart services, write system partitions or install policy rules.
+A disabled module alone does not prove it ran successfully. Inspect
+`/data/adb/modules/surya_camera_service_trial/status.txt` and compare the
+mounted `/system/bin/cameraserver` SHA-256 with the candidate. A mount does
+not prove the process started or the camera works. A second reboot removes
+the temporary mount; verify the stock SHA-256 in `oneboot/guard.sh` afterwards.
+If startup fails, use KernelSU safe mode to skip modules. Do not re-enable
+the trial or repeat the full-size RAW session that crashed the vendor HAL.

@@ -5,10 +5,8 @@ from pathlib import Path
 
 # Include platform makefiles, native libraries, interfaces, APEX and Go plugins.
 # Leave out CTS, non-Linux tools, unrelated devices, emulator and app trees.
-TREES = '''build system hardware/interfaces hardware/libhardware hardware/libhardware_legacy
-hardware/lineage hardware/qcom hardware/qcom-caf/common hardware/qcom-caf/sm8150
-hardware/qcom-caf/sm8250 device/qcom device/lineage device/xiaomi vendor
-frameworks/wilhelm frameworks/rs hardware/ril hardware/xiaomi development
+TREES = '''build system bootable hardware device/generic/common device/qcom device/lineage device/xiaomi vendor
+frameworks/wilhelm frameworks/rs development
 frameworks/av frameworks/native frameworks/base frameworks/hardware frameworks/libs
 frameworks/proto_logging frameworks/minikin frameworks/opt/telephony packages/modules
 packages/providers/MediaProvider packages/services/Car
@@ -30,7 +28,7 @@ libtextclassifier libwebsockets libpcap squashfs-tools puffin libchrome-gestures
 google-breakpad bouncycastle sqlite javapoet dagger2 guava gson junit mockito
 bazelbuild-rules_license bazelbuild-rules_python bazelbuild-rules_rust
 XNNPACK FXdiv FP16 pthreadpool gemmlowp ruy tensorflow
- aac abseil-cpp arm-optimized-routines avb bazel-skylib bazelbuild-rules_cc bazelbuild-rules_go bazelbuild-platforms
+aac abseil-cpp arm-optimized-routines avb bazel-skylib bazelbuild-rules_cc bazelbuild-rules_go bazelbuild-platforms
 bc boringssl brotli bsdiff bzip2 cblas compiler-rt cpu_features cpuinfo curl dlmalloc
 dng_sdk double-conversion dtc dynamic_depth e2fsprogs eigen elfutils erofs-utils expat
 f2fs-tools fdlibm fec flac flatbuffers fmtlib freetype fsverity-utils gflags giflib
