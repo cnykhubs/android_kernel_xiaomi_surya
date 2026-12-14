@@ -1,0 +1,47 @@
+name: Inspect cameraserver runner resources
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Failed cameraserver workflow run ID
+        required: true
+permissions:
+  actions: read
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - name: Extract recent resource samples from Actions logs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          gh run view "$RUN_ID" --log-failed > "$RUNNER_TEMP/failed.log"
+          python3 - "$RUNNER_TEMP/failed.log" <<'PY'
+          import re, sys
+          lines = open(sys.argv[1], errors='replace').read().splitlines()
+          samples = []
+          for i, line in enumerate(lines):
+              if 'Build resource sample ' not in line:
+                  continue
+              # Do not propagate unrelated log contents into annotations.
+              sample = line.split('Build resource sample ', 1)[1]
+              sample = re.sub(r'[^A-Za-z0-9:/ .;_%+,-]', '', sample)[:300]
+              processes = []
+              for next_line in lines[i + 1:i + 7]:
+                  text = next_line.rsplit('\t', 1)[-1].strip()
+                  if re.fullmatch(r'(?:PID\s+PPID\s+RSS\s+COMMAND|\d+\s+\d+\s+\d+\s+[\w.+/-]+)', text):
+                      processes.append(text)
+              samples.append((sample, processes))
+          if not samples:
+              print('::warning::No resource samples found in the completed log')
+          for sample, processes in samples[-3:]:
+              print('::warning::Resource sample ' + sample)
+              for process in processes:
+                  print('::warning::Process ' + process)
+          PY
