@@ -273,6 +273,7 @@ struct dsi_display {
 	struct work_struct fifo_underflow_work;
 	struct work_struct fifo_overflow_work;
 	atomic_t fifo_overflow_pending;
+	atomic_t fifo_underflow_pending;
 	struct work_struct lp_rx_timeout_work;
 
 	/* firmware panel data */
