@@ -121,7 +121,7 @@ jobs:
           if (( ram < 24*1024*1024 && disk >= 40*1024 )); then
             swap="$RUNNER_TEMP/soong.swap"
             sudo install -m 600 /dev/null "$swap"
-            sudo fallocate -l 20G "$swap"
+            sudo fallocate -l 14G "$swap"
             sudo mkswap "$swap"
             sudo swapon "$swap"
           fi

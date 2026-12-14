@@ -53,6 +53,10 @@ def run(root, reports, comparison):
             dest.rename(comparison)
             return
         extra = missing(''.join(errors), remaining)
+        # A file absent from an already selected toolchain cannot be supplied
+        # by syncing unrelated applications or test suites.
+        if any('module source path "prebuilts/clang/' in e for e in errors):
+            sys.exit(proc.returncode)
         # Some Go plugins and defaults have no project path in diagnostics.
         # Expand only for unresolved Soong graph inputs, never compiler/ABI failures.
         graph_missing = any(re.search(r'unrecognized module type|undefined module|missing dependencies|'

@@ -18,9 +18,16 @@ sparse_toolchain() {
     local -a plugins
     mapfile -t plugins < <(git -C "$path" ls-tree -r --name-only "$rev" |
         sed -n 's|/[^/]*\.go$||p' | sort -u)
+    if [[ $path == prebuilts/clang/host/linux-x86 ]]; then
+        # The platform libclang module points here, not into ClangDefaultVersion.
+        plugins+=(clang-stable)
+    fi
     git -C "$path" sparse-checkout set "$folder" "${plugins[@]}"
     git -C "$path" checkout -q --detach "$rev"
     test -d "$path/$folder/bin"
+    if [[ $path == prebuilts/clang/host/linux-x86 ]]; then
+        test -f "$path/clang-stable/lib/libclang.so"
+    fi
 }
 echo "::notice::Sync ${#paths[@]} platform projects plus AV and two sparse toolchains"
 sparse_toolchain prebuilts/clang/host/linux-x86 96266255abde668f1bf100bf2c47363b96b7a21e clang-r536225 &
