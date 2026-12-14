@@ -11,7 +11,7 @@ hardware/qcom-caf/sm8250 device/qcom device/lineage device/xiaomi vendor
 frameworks/av frameworks/native frameworks/base frameworks/hardware frameworks/libs
 frameworks/proto_logging frameworks/minikin frameworks/opt/telephony packages/modules
 packages/providers/MediaProvider packages/services/Car
-bionic art libcore libnativehelper dalvik lineage-sdk kernel/configs kernel/prebuilts/5.10
+bionic art libcore libnativehelper dalvik lineage-sdk kernel/configs toolchain/pgo-profiles device/common
 kernel/xiaomi/surya tools/metalava tools/treble tools/extract-utils
 prebuilts/build-tools prebuilts/clang/host/linux-x86 prebuilts/go/linux-x86
 prebuilts/jdk/jdk21 prebuilts/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8
@@ -20,7 +20,7 @@ prebuilts/tools-lineage prebuilts/bazel/common prebuilts/rust prebuilts/runtime
 prebuilts/module_sdk/art prebuilts/module_sdk/Media prebuilts/module_sdk/Permission
 prebuilts/module_sdk/StatsD prebuilts/module_sdk/conscrypt prebuilts/module_sdk/Connectivity
 '''.split()
-NATIVE = '''aac abseil-cpp arm-optimized-routines avb bazel-skylib bazelbuild-platforms
+NATIVE = '''aac abseil-cpp arm-optimized-routines avb bazel-skylib bazelbuild-rules_cc bazelbuild-rules_go bazelbuild-platforms
 bc boringssl brotli bsdiff bzip2 cblas compiler-rt cpu_features cpuinfo curl dlmalloc
 dng_sdk double-conversion dtc dynamic_depth e2fsprogs eigen elfutils erofs-utils expat
 f2fs-tools fdlibm fec flac flatbuffers fmtlib freetype fsverity-utils gflags giflib
@@ -30,7 +30,7 @@ libchrome libcxx libcxxabi libdav1d libdivsufsort libdrm libevent libexif libffi
 libgsm libhevc libjpeg-turbo libmpeg2 libogg libopus libpng libultrahdr libvpx libwebm
 libxaac libxml2 libyuv licenseclassifier llvm-libc lz4 lzma mdnsresponder minijail mksh
 modp_b64 musl nanopb-c neon_2_sse one-true-awk openscreen pcre perfetto piex protobuf
-python regex-re2 rust scrypt scudo selinux skia sonic speex sqlite starlark-go stg
+python regex-re2 rust scrypt scudo selinux skia sonic speex tinycompress sqlite starlark-go stg
 swiftshader tinyalsa tinyxml2 toybox tremolo vixl vulkan-headers webp xmp_toolkit
 xz-embedded zlib zstd'''.split()
 

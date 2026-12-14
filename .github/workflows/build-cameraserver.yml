@@ -6,6 +6,9 @@ on:
       - 'test/camera/build-platform.sh'
       - 'test/camera/prepare.py'
       - 'test/camera/minimal.py'
+      - 'test/camera/complete_inputs.py'
+      - 'test/camera/package.py'
+      - 'test/camera/oneboot/**'
       - 'test/camera/sync-minimal.sh'
       - 'test/camera/elf_check.py'
       - 'test/camera/test_platform.py'
@@ -94,7 +97,8 @@ jobs:
       - name: Sync platform and vendor inputs
         run: |
           set -euo pipefail
-          trap 'tail -16 "$RUNNER_TEMP/sync.log" | sed "s|^|::error::|"' ERR
+          trap 'tail -16 "$RUNNER_TEMP/sync.log" | cut -c1-300 | sed "s|^|::error::|" >&3' ERR
+          exec 3>&1
           exec > >(tee "$RUNNER_TEMP/sync.log") 2>&1
           sudo apt-get update
           sudo apt-get install -y bc bison build-essential ccache flex git-lfs libelf-dev libssl-dev \
@@ -114,7 +118,13 @@ jobs:
             export ALLOW_MISSING_DEPENDENCIES=true
           fi
           trap 'grep -E "(error|fatal|missing|failed|FAILED|No such|cannot)" "$RUNNER_TEMP/soong.log" | tail -16 | cut -c1-280 | sed "s|^|::error::|"; tail -6 "$RUNNER_TEMP/soong.log" | cut -c1-280 | sed "s|^|::error::|"' ERR
-          test/camera/build-platform.sh "$RUNNER_TEMP/android" "$RUNNER_TEMP/comparison" 2>&1 | tee "$RUNNER_TEMP/soong.log"
+          if [[ "${{ steps.capacity.outputs.minimal }}" == true ]]; then
+            python3 test/camera/complete_inputs.py "$RUNNER_TEMP/android" "$GITHUB_WORKSPACE/reports" "$RUNNER_TEMP/comparison" 2>&1 | tee "$RUNNER_TEMP/soong.log"
+          else
+            test/camera/build-platform.sh "$RUNNER_TEMP/android" "$RUNNER_TEMP/comparison" 2>&1 | tee "$RUNNER_TEMP/soong.log"
+          fi
+      - name: Package one-boot trial only after comparing both executables
+        run: python3 test/camera/package.py "$RUNNER_TEMP/comparison"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -123,6 +133,6 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: success()
         with:
-          name: cameraserver-development-only
-          path: ${{ runner.temp }}/comparison/
+          name: Surya-CameraService-extract-first
+          path: ${{ runner.temp }}/comparison/Surya-CameraService-OneBoot.zip
           if-no-files-found: error

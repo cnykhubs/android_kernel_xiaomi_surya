@@ -18,7 +18,7 @@ sparse_toolchain() {
     test -d "$path/$folder/bin"
 }
 echo "::notice::Sync ${#paths[@]} platform projects plus AV and two sparse toolchains"
-repo sync -c --no-tags --no-clone-bundle --fail-fast -j6 --retry-fetches=2 "${paths[@]}"
+repo sync -c --no-tags --no-clone-bundle --fail-fast -j8 --retry-fetches=2 "${paths[@]}"
 sparse_toolchain prebuilts/clang/host/linux-x86 96266255abde668f1bf100bf2c47363b96b7a21e clang-r536225
 sparse_toolchain prebuilts/rust b40554a23088fb75aa6945dfe8e65169c8484da3 linux-x86/1.81.0
 df -h .
