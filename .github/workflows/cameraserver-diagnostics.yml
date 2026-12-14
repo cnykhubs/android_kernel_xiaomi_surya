@@ -37,9 +37,9 @@ jobs:
               sample = re.sub(r'[^A-Za-z0-9:/ .;_%+,-]', '', sample)[:300]
               processes = []
               for next_line in lines[i + 1:i + 7]:
-                  text = next_line.rsplit('\t', 1)[-1].strip()
-                  if re.fullmatch(r'(?:PID\s+PPID\s+RSS\s+COMMAND|\d+\s+\d+\s+\d+\s+[\w.+/-]+)', text):
-                      processes.append(text)
+                  match = re.search(r'(?:PID\s+PPID\s+RSS\s+COMMAND|\d+\s+\d+\s+\d+\s+[\w.+/-]+)\s*$', next_line)
+                  if match:
+                      processes.append(match.group().strip())
               samples.append((sample, processes))
           if not samples:
               print('::warning::No resource samples found in the completed log')
