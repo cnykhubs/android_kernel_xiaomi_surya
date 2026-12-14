@@ -28,7 +28,7 @@ edid-decode libdrm libepoxy llvm clang webrtc sonivox parameter-framework pffft
 libconfig libncurses fastrpc fft2d jsmn json-c pigweed capstone open-dice libtraceevent
 libtracefs libxkbcommon wuffs-mirror-release-c vulkan-validation-layers googleapis
 libtextclassifier libwebsockets libpcap squashfs-tools puffin libchrome-gestures wpa_supplicant_8 emboss
-okhttp apache-harmony error_prone
+okhttp apache-harmony error_prone libphonenumber tagsoup rappor
 google-breakpad bouncycastle sqlite javapoet dagger2 guava gson junit mockito
 bazelbuild-rules_license bazelbuild-rules_python bazelbuild-rules_rust
 XNNPACK FXdiv FP16 pthreadpool gemmlowp ruy tensorflow
