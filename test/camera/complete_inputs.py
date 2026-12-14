@@ -18,7 +18,8 @@ def missing(log, remaining):
         for module in re.findall(r'undefined module "([\w.+-]+)"', line):
             for path in remaining:
                 name = Path(path).name
-                if path.startswith('external/') and (module == name or module.startswith(name + '-')):
+                if path.startswith('external/') and (module == name or module.startswith(name + '-') or
+                                                     module == 'external_' + name + '_license'):
                     matches.add(path)
         for name in re.findall(r'[\w.-]+(?:/[\w.+-]+)+', line):
             path = Path(name)
@@ -32,10 +33,6 @@ def missing(log, remaining):
 def run(root, reports, comparison):
     remaining = set((reports / 'projects.txt').read_text().splitlines())
     remaining -= set((reports / 'native-projects.txt').read_text().splitlines())
-    fallback = [
-        ('test/', 'tools/', 'packages/', 'frameworks/', 'cts', 'device/generic/', 'device/sample'),
-        ('external/',),
-    ]
     for attempt in range(12):
         disk = shutil.disk_usage(root).free // (1024 ** 2)
         print(f'::notice::Soong attempt {attempt + 1}: {disk} MiB free', flush=True)
@@ -57,17 +54,9 @@ def run(root, reports, comparison):
         # by syncing unrelated applications or test suites.
         if any('module source path "prebuilts/clang/' in e for e in errors):
             sys.exit(proc.returncode)
-        # Some Go plugins and defaults have no project path in diagnostics.
-        # Expand only for unresolved Soong graph inputs, never compiler/ABI failures.
-        graph_missing = any(re.search(r'unrecognized module type|undefined module|missing dependencies|'
-                                      r'unknown module|does not exist|module .* not found', e)
-                            for e in errors)
-        if not extra and graph_missing and fallback and disk > 30000:
-            group = fallback.pop(0)
-            extra = sorted(path for path in remaining if path.startswith(group)
-                           and not path.startswith(('external/chromium-webview', 'external/linux-firmware',
-                                                    'external/noto-fonts', 'test/mlts/models')))
-        elif len(extra) > 25:
+        # Do not sync whole unrelated project groups on ambiguous errors: that
+        # inflates the graph and can exhaust the runner. Stop for investigation.
+        if len(extra) > 25:
             sys.exit(proc.returncode)
         if not extra or attempt == 11:
             sys.exit(proc.returncode)

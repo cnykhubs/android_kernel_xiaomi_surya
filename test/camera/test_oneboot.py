@@ -46,6 +46,9 @@ class Trial(unittest.TestCase):
             self.assertIn(required, selected)
         msg = 'error: missing fake/a.mk or ../other/file.mk or example/src/file.mk'
         self.assertEqual(complete_inputs.missing(msg, {'example', 'other'}), ['example'])
+        msg = 'error: depends on undefined module "external_wpa_supplicant_8_license".'
+        self.assertEqual(complete_inputs.missing(msg, {'external/wpa_supplicant_8', 'external/other'}),
+                         ['external/wpa_supplicant_8'])
 
     def test_reject_invalid(self):
         with tempfile.TemporaryDirectory() as tmp:
