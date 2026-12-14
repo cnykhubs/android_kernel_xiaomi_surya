@@ -53,7 +53,12 @@ The hosted job initializes the manifest, syncs `frameworks/av`, runs host tests,
 and reads the uploaded stock ELF and library map without executing them. A
 successful preflight is not a successful Android build. Inspect the job steps:
 below 65 GiB free the job stops. Between 65 and 250 GiB it uses a reduced
-checkout with sparse Linux toolchains. `complete_inputs.py` can sync additional
+checkout with sparse Linux toolchains. In that disposable checkout, Finder's
+`.find-ignore` markers exclude only `frameworks/base/tests` and
+`frameworks/base/core/tests` from source discovery; test data is not deleted.
+`pruned-graph.txt` records the excluded directories and Blueprint counts. This
+is an experiment, not evidence those modules are unneeded; a missing dependency
+of the camera target must fail rather than be stubbed. `complete_inputs.py` can sync additional
 pinned projects on the same runner if Soong reports missing paths. Missing
 modules are deferred to Ninja (`ALLOW_MISSING_DEPENDENCIES=true`); missing
 inputs on the actual target path must still fail the build. Larger runners use

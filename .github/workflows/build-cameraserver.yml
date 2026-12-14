@@ -6,6 +6,8 @@ on:
       - 'test/camera/build-platform.sh'
       - 'test/camera/prepare.py'
       - 'test/camera/minimal.py'
+      - 'test/camera/prune_graph.py'
+      - 'test/camera/test_prune_graph.py'
       - 'test/camera/complete_inputs.py'
       - 'test/camera/package.py'
       - 'test/camera/oneboot/**'
@@ -110,6 +112,9 @@ jobs:
           cd "$RUNNER_TEMP/android"
           if [[ "${{ steps.capacity.outputs.minimal }}" == true ]]; then
             "$GITHUB_WORKSPACE/test/camera/sync-minimal.sh"
+            # Keep test data on disk, but exclude these framework test-only
+            # graphs from Finder on this disposable camera-only checkout.
+            python3 "$GITHUB_WORKSPACE/test/camera/prune_graph.py" "$PWD" "$GITHUB_WORKSPACE/reports/pruned-graph.txt"
           else
             repo sync -c --no-tags --no-clone-bundle --fail-fast -j4
           fi
