@@ -76,6 +76,9 @@ static void cam_cci_flush_queue(struct cci_device *cci_dev,
 	}
 }
 
+static int32_t cam_cci_wait(struct cci_device *cci_dev,
+	enum cci_i2c_master_t master, enum cci_i2c_queue_t queue);
+
 static int32_t cam_cci_validate_queue(struct cci_device *cci_dev,
 	uint32_t len,
 	enum cci_i2c_master_t master,
@@ -122,20 +125,7 @@ static int32_t cam_cci_validate_queue(struct cci_device *cci_dev,
 		atomic_set(&cci_dev->cci_master_info[master].q_free[queue], 1);
 		spin_unlock_irqrestore(
 			&cci_dev->cci_master_info[master].lock_q[queue], flags);
-		rc = wait_for_completion_timeout(
-			&cci_dev->cci_master_info[master].report_q[queue],
-			CCI_TIMEOUT);
-		if (rc <= 0) {
-			CAM_ERR(CAM_CCI, "Wait_for_completion_timeout: rc: %d",
-				rc);
-			if (rc == 0)
-				rc = -ETIMEDOUT;
-			cam_cci_flush_queue(cci_dev, master);
-			return rc;
-		}
-		rc = cci_dev->cci_master_info[master].status;
-		if (rc < 0)
-			CAM_ERR(CAM_CCI, "Failed rc %d", rc);
+		rc = cam_cci_wait(cci_dev, master, queue);
 	}
 
 	return rc;
@@ -233,32 +223,37 @@ static void cam_cci_dump_registers(struct cci_device *cci_dev,
 }
 #endif
 
-static uint32_t cam_cci_wait(struct cci_device *cci_dev,
+static int32_t cam_cci_wait(struct cci_device *cci_dev,
 	enum cci_i2c_master_t master,
 	enum cci_i2c_queue_t queue)
 {
-	int32_t rc = 0;
+	struct cam_cci_master_info *info;
+	unsigned long flags;
+	int rc;
 
 	if (!cci_dev) {
 		CAM_ERR(CAM_CCI, "failed");
 		return -EINVAL;
 	}
 
-	rc = wait_for_completion_timeout(
-		&cci_dev->cci_master_info[master].report_q[queue], CCI_TIMEOUT);
-	CAM_DBG(CAM_CCI, "wait DONE_for_completion_timeout");
-
-	if (rc <= 0) {
+	info = &cci_dev->cci_master_info[master];
+	if (!wait_for_completion_timeout(&info->report_q[queue], CCI_TIMEOUT)) {
 #ifdef DUMP_CCI_REGISTERS
 		cam_cci_dump_registers(cci_dev, master, queue);
 #endif
-		CAM_ERR(CAM_CCI, "wait for queue: %d", queue);
-		if (rc == 0)
-			rc = -ETIMEDOUT;
+		CAM_ERR(CAM_CCI, "CCI%u master=%d queue=%d report timeout",
+			cci_dev->soc_info.index, master, queue);
 		cam_cci_flush_queue(cci_dev, master);
-		return rc;
+
+		/* A late report must not satisfy the next transfer. */
+		spin_lock_irqsave(&info->lock_q[queue], flags);
+		atomic_set(&info->done_pending[queue], 0);
+		atomic_set(&info->q_free[queue], 0);
+		reinit_completion(&info->report_q[queue]);
+		spin_unlock_irqrestore(&info->lock_q[queue], flags);
+		return -ETIMEDOUT;
 	}
-	rc = cci_dev->cci_master_info[master].status;
+	rc = info->status;
 	if (rc < 0) {
 		CAM_ERR(CAM_CCI, "failed rc %d", rc);
 		return rc;
@@ -1610,7 +1605,7 @@ static int32_t cam_cci_i2c_set_sync_prms(struct v4l2_subdev *sd,
 
 static int32_t cam_cci_release(struct v4l2_subdev *sd)
 {
-	uint8_t rc = 0;
+	int rc;
 	struct cci_device *cci_dev;
 
 	cci_dev = v4l2_get_subdevdata(sd);
