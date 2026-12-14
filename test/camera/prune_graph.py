@@ -9,13 +9,22 @@ from pathlib import Path
 
 # Explicit allowlist, not a name-based recursive deletion. In particular do not
 # exclude system/tools/aidl/tests: production AIDL modules may reference it.
-EXCLUDED = ('frameworks/base/tests', 'frameworks/base/core/tests', 'art/test')
+EXCLUDED = ('frameworks/base/tests', 'frameworks/base/core/tests')
+ART_TEST = 'art/test'
 
 
 def prune(root, report):
     root = root.resolve(strict=True)
+    art_test = root / ART_TEST
+    if not art_test.is_dir() or art_test.is_symlink() or not (art_test / 'Android.bp').is_file():
+        raise ValueError('Missing or unsafe ART test root')
+    # art/test/Android.bp exports modules referenced by art/build/sdk. Keep it;
+    # hide only direct subtrees containing further Blueprint files.
+    exclusions = list(EXCLUDED)
+    exclusions.extend(str(path.relative_to(root)) for path in sorted(art_test.iterdir())
+                      if path.is_dir() and not path.is_symlink() and next(path.rglob('Android.bp'), None))
     paths = []
-    for relative in EXCLUDED:
+    for relative in exclusions:
         directory = root / relative
         if not directory.is_dir() or directory.is_symlink() or not directory.resolve().is_relative_to(root):
             raise ValueError(f'Missing or unsafe test directory: {relative}')

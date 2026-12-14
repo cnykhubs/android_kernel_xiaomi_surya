@@ -15,8 +15,15 @@ class GraphPruning(unittest.TestCase):
                 path.mkdir(parents=True)
                 (path / 'Android.bp').write_text('test module')
                 (path / 'data').write_text('test data')
+            art = root / prune_graph.ART_TEST
+            (art / '001-test').mkdir(parents=True)
+            (art / 'Android.bp').write_text('required exports')
+            (art / '001-test' / 'Android.bp').write_text('individual test')
             report = root / 'report.txt'
             prune_graph.prune(root, report)
+            self.assertFalse((art / '.find-ignore').exists())
+            self.assertEqual((art / 'Android.bp').read_text(), 'required exports')
+            self.assertTrue((art / '001-test' / '.find-ignore').is_file())
             for relative in prune_graph.EXCLUDED:
                 path = root / relative
                 self.assertEqual((path / 'Android.bp').read_text(), 'test module')
