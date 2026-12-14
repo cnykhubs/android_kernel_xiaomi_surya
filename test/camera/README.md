@@ -35,35 +35,46 @@ Soong compiles the matcher from source, not from this archive.
 Run `python3 test/camera/verify.py /path/to/frameworks/av` in this repository.
 The test verifies five input SHA-256s and applies both patches in a temporary
 copy. It compiles the original distance and rounding functions and the added
-rejection block with stub metadata and binder responses. A second harness runs the new Camera3Device block with mock streams and
-checks cancellation and HAL calls. Neither test builds the platform or runs a HAL. Cases include
+rejection block with stub metadata and binder responses. A second harness
+runs the new Camera3Device block with mock streams and checks cancellation
+and HAL calls. Neither test builds the platform or runs a HAL. Cases include
 unlisted sensor sizes, missing pixel metadata, ordinary requests and simulated
 full-size JPEG entries for both lenses.
 
-## Component build (requires a separate prepared Android source tree)
+## Platform preflight and conditional build
 
-Use a disposable, clean LineageOS 22.2 checkout matching the manifest, including
-`vendor/xiaomi/surya/surya-vendor.mk` and matching vendor inputs. The public
-build manifest omits proprietary projects. Do not run this in the kernel tree.
-From the Android root, after setting `PROBE` to the absolute path of this folder:
+`build-cameraserver.yml` pins all 1,144 public manifest projects and adds one
+candidate vendor project missing from the public XML. It checks the two vendor
+libraries against the crash Build IDs before use. This identifies those two
+libraries, **not** the exact vendor tree used by the nightly. Do not redistribute
+vendor binaries. Only reports, not the vendor checkout, are archived.
+
+The hosted job initializes the manifest, syncs `frameworks/av`, runs host tests,
+and reads the uploaded stock ELF and library map without executing them. A
+successful preflight is not a successful Android build. Inspect the job steps:
+if the temporary volume has less than the conservative 250 GiB cold checkout
+budget, the full platform sync and both Soong builds are **skipped**. This is a
+budget, not a measured minimum. `cameraserver-preflight-reports` contains no
+executable. The standard runner cannot be assumed to provide this much disk.
+
+For a separate disposable Android tree that is **already populated**, use the
+manifest from the report or generate it with `prepare.py`. The standalone XML
+contains absolute remote URLs. Use the matching vendor checkout and a clean
+`frameworks/av`. From the kernel repository:
 
 ```bash
-set -e
-test -f vendor/xiaomi/surya/surya-vendor.mk
-python3 "$PROBE/verify.py" "$PWD/frameworks/av"
-source build/envsetup.sh
-breakfast surya userdebug
-test "$(get_build_var TARGET_DEVICE)" = surya
-test "$(get_build_var TARGET_ARCH)" = arm64
-m cameraserver
-cp "$ANDROID_PRODUCT_OUT/system/bin/cameraserver" "$ANDROID_PRODUCT_OUT/cameraserver.baseline"
-git -C frameworks/av apply --check "$PROBE/strict-jpeg.diff" "$PROBE/guard-raw.diff"
-git -C frameworks/av apply "$PROBE/strict-jpeg.diff" "$PROBE/guard-raw.diff"
-m cameraserver
-readelf -h -n -d "$ANDROID_PRODUCT_OUT/system/bin/cameraserver"
+python3 test/camera/prepare.py /tmp/surya-pinned.xml
+python3 -m unittest discover -s test/camera
+# Only after syncing the complete tree, with a fresh result path:
+test/camera/build-platform.sh /path/to/android /path/to/new-results
 ```
 
-Keep baseline and patched outputs off-device until both have been compared to
-the original ELF and runtime dependency list. Matching SONAMEs alone cannot
-prove ABI compatibility. A complete build needs the platform source tree even
-when the requested target is only `cameraserver`.
+The script uses `lineage_surya-bp1a-user` to match the reported device build,
+checks critical revisions and builds `m cameraserver` twice. It reverses the
+source patches on exit. Use disposable build outputs: Soong intermediates and
+`system/bin/cameraserver` in the product output can still be patched. Never
+flash these outputs. The second build requires a baseline ELF matching stock
+architecture, interpreter, Android API, direct dependencies in load order, and
+no new imported symbols. The patched ELF must also differ from the baseline
+and contain the RAW guard diagnostic. Static checks cannot prove runtime ABI
+compatibility, proprietary pipeline support, or that a capture will succeed.

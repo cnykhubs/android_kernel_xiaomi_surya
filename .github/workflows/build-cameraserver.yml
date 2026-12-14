@@ -1,4 +1,4 @@
-name: Surya cameraserver platform build
+name: Surya cameraserver preflight and conditional Soong build
 on:
   push:
     paths:
@@ -6,6 +6,7 @@ on:
       - 'test/camera/build-platform.sh'
       - 'test/camera/prepare.py'
       - 'test/camera/elf_check.py'
+      - 'test/camera/test_platform.py'
       - 'test/build-manifest.xml'
       - 'test/cameraserver.zip'
   workflow_dispatch:
@@ -48,6 +49,7 @@ jobs:
           exec 2>"$RUNNER_TEMP/elf.err"
           python3 test/camera/prepare.py reports/manifest.xml
           python3 test/camera/elf_check.py --report reports/stock.json
+          python3 -B -m unittest discover -s test/camera -v
       - name: Initialize standalone pinned source manifest
         run: |
           set -euo pipefail

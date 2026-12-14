@@ -21,7 +21,7 @@ def inspect(path):
     info = read('-h', '-l', '-d', '-n')
     for check in [r'Class:\s+ELF64', r'Machine:\s+AArch64', r'Type:\s+DYN',
                   r'Requesting program interpreter: /system/bin/linker64\]',
-                  r'\(FLAGS_1\).*\bPIE\b', r'GNU_RELRO', r'Android\s+0x00000004.*?23 00 00 00']:
+                  r'\(FLAGS_1\)[^\n]*\bPIE\b', r'GNU_RELRO', r'Android\s+0x00000004[^\n]*\s+description data: 23 00 00 00']:
         if not re.search(check, info, re.S):
             raise ValueError(f'{path.name}: missing ARM64/API 35 ELF property {check}')
     if re.search(r'\((?:RPATH|RUNPATH|TEXTREL)\)|GNU_STACK.*RWE', info):
