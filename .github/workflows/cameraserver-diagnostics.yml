@@ -35,11 +35,12 @@ jobs:
           samples = []
           for i, line in enumerate(lines):
               if 'internal error: panic in GenerateBuildActions' in line:
-                  for stack_line in lines[i:i + 55]:
+                  stack = []
+                  for stack_line in lines[i:i + 60]:
                       text = stack_line.rsplit('\t', 1)[-1]
                       if re.search(r'(panic|soong|blueprint|rule_builder|\.go:|goroutine)', text):
-                          safe = re.sub(r'[^A-Za-z0-9_./:() +*,\[\]-]', '', text)[-260:]
-                          print('::warning::Stack ' + safe)
+                          stack.append(re.sub(r'[^A-Za-z0-9_./:() +*,\[\]-]', '', text)[-220:])
+                  print('::warning::Stack ' + ' | '.join(stack)[:7000])
                   break
           # Extract only actionable build diagnostics, without arbitrary log data.
           errors = []
