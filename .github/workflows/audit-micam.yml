@@ -154,6 +154,6 @@ jobs:
                               if name.startswith(('invoke-', 'const', 'if-', 'goto', 'return', 'iget', 'sget', 'move')):
                                   rows.append(f'{offset:x} {name} {value}')
 
-                          for i in range(0, len(rows), 45):
-                              print('::warning::TRACE ' + cls.get_name() + '->' + method.get_name() + ' part ' + str(i // 45) + ': ' + ' | '.join(rows[i:i + 45])[:24000])
+                          for i in range(0, len(rows), 180):
+                              print('::warning::TRACE ' + cls.get_name() + '->' + method.get_name() + ' part ' + str(i // 180) + ': ' + ' | '.join(rows[i:i + 180])[:60000])
           PY
