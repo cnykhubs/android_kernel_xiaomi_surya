@@ -157,3 +157,22 @@ and preview at 4624 x 3472. The test APK's timeout can produce that message;
 this alone does not establish the underlying cause or demonstrate an actual
 64 MP result. Do not assume a HAL defect, repeat the trial, or call this a
 working fix. Request captured contemporaneous logs before reboot if available.
+
+### Bounded JPEG buffer experiment (not runtime validated)
+
+The v2 device trial reached the candidate but failed JPEG capture. The framework
+reported clamping its JPEG allocation to 48,163,592 bytes; a later vendor JPEG
+aggregator import attempted to map 191,867,904 bytes and failed with EINVAL. It
+is not established that these refer to the same allocation. The recorded camera
+metadata lists 4624x3472 as the largest standard JPEG and 48,163,592 as the
+maximum JPEG size. The pinned framework's existing fourfold area scaling,
+without the nonprivileged clamp, computes exactly 191,867,904 bytes for
+9248x6944. This motivates a bounded trial, not a confirmed diagnosis.
+
+The trial limits the exception to the T2 package, camera 0, Surya vendor
+revision df90a68016, exact requested and metadata sizes and a 192 MiB ceiling;
+it does not grant privileged-client status or change RAW or SELinux policy.
+A full-size allocation may still fail and the HAL's invalid-resolution message
+is independently unresolved. Host predicate tests and static ELF checks cannot
+validate actual capture or overall camera function. Reboot to stock before
+installing a new trial and after testing.
