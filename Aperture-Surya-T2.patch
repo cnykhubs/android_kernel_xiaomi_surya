@@ -1,0 +1,696 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 2ab058c..44d4ca8 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -3,13 +3,10 @@
+  * SPDX-License-Identifier: Apache-2.0
+  */
+ 
+-import org.lineageos.generatebp.GenerateBpPluginExtension
+-import org.lineageos.generatebp.models.Module
+ 
+ plugins {
+     alias(libs.plugins.android.application)
+     alias(libs.plugins.kotlin.android)
+-    alias(libs.plugins.lineageos.generatebp)
+ }
+ 
+ android {
+@@ -17,20 +14,20 @@ android {
+     compileSdk = 35
+ 
+     defaultConfig {
+-        applicationId = "org.lineageos.aperture"
+-        minSdk = 26
++        applicationId = "id.surya.aperture.test2"
++        minSdk = 35
+         targetSdk = 35
+-        versionCode = 1
+-        versionName = "1.0"
++        versionCode = 2
++        versionName = "1.1-test2"
+     }
+ 
+     buildTypes {
+         release {
+             // Enables code shrinking, obfuscation, and optimization.
+-            isMinifyEnabled = true
++            isMinifyEnabled = false
+ 
+             // Enables resource shrinking.
+-            isShrinkResources = true
++            isShrinkResources = false
+ 
+             // Includes the default ProGuard rules files.
+             setProguardFiles(
+@@ -88,23 +85,3 @@ dependencies {
+     implementation(libs.zxing.core)
+     implementation(libs.zxing.cpp.android)
+ }
+-
+-configure<GenerateBpPluginExtension> {
+-    targetSdk.set(android.defaultConfig.targetSdk!!)
+-    minSdk.set(android.defaultConfig.minSdk!!)
+-    availableInAOSP.set { module: Module ->
+-        when {
+-            module.group.startsWith("androidx") -> {
+-                // We provide our own androidx.{camera,media3}
+-                !module.group.startsWith("androidx.camera") &&
+-                        !module.group.startsWith("androidx.media3")
+-            }
+-
+-            module.group.startsWith("org.jetbrains") -> true
+-            module.group == "com.google.android.material" -> true
+-            module.group == "com.google.auto.value" -> true
+-            module.group == "com.google.guava" -> true
+-            else -> false
+-        }
+-    }
+-}
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index e74bedd..8f50da1 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -4,8 +4,7 @@
+      SPDX-License-Identifier: Apache-2.0
+ -->
+ <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+-    xmlns:tools="http://schemas.android.com/tools"
+-    package="org.lineageos.aperture">
++    xmlns:tools="http://schemas.android.com/tools">
+ 
+     <uses-feature android:name="android.hardware.camera.any" />
+     <uses-feature
+@@ -37,7 +36,7 @@
+         android:name=".ApertureApplication"
+         android:enableOnBackInvokedCallback="true"
+         android:icon="@mipmap/ic_launcher"
+-        android:label="@string/app_name"
++        android:label="Aperture Surya T2"
+         android:supportsRtl="true"
+         android:theme="@style/Theme.Aperture"
+         tools:targetApi="tiramisu">
+@@ -53,7 +52,7 @@
+             android:exported="true"
+             android:launchMode="singleTask"
+             android:screenOrientation="nosensor"
+-            android:taskAffinity=".CameraActivity"
++            android:taskAffinity="${applicationId}.CameraActivity"
+             android:theme="@style/Theme.Aperture.Camera"
+             android:windowSoftInputMode="stateAlwaysHidden|adjustPan">
+             <intent-filter>
+@@ -71,7 +70,7 @@
+         <activity-alias
+             android:name=".CameraLauncher"
+             android:exported="true"
+-            android:label="@string/app_name"
++            android:label="Aperture Surya T2"
+             android:targetActivity=".CameraActivity">
+             <intent-filter>
+                 <action android:name="android.intent.action.MAIN" />
+@@ -133,7 +132,7 @@
+             android:excludeFromRecents="true"
+             android:exported="true"
+             android:launchMode="singleTask"
+-            android:taskAffinity=".SecureCameraActivity"
++            android:taskAffinity="${applicationId}.SecureCameraActivity"
+             android:theme="@style/Theme.Aperture.Camera"
+             android:windowSoftInputMode="stateAlwaysHidden|adjustPan">
+             <intent-filter>
+@@ -155,6 +154,8 @@
+             android:label="@string/title_activity_settings"
+             android:theme="@style/Theme.SettingsLib" />
+ 
++        <activity android:name=".SuryaProActivity" android:screenOrientation="portrait"
++            android:exported="false" android:theme="@android:style/Theme.Material.NoActionBar" />
+     </application>
+ 
+ </manifest>
+diff --git a/app/src/main/java/org/lineageos/aperture/CameraActivity.kt b/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
+index 1f5b090..3a583a7 100644
+--- a/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
++++ b/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
+@@ -714,6 +714,15 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+         timerButton.setOnClickListener { toggleTimerMode() }
+         micButton.setOnClickListener { toggleMicrophoneMode() }
+         settingsButton.setOnClickListener { openSettings() }
++        val suryaPro = findViewById<Button>(R.id.suryaPro)
++        fun launchPro() {
++            if (this !is SecureCameraActivity && !singleCaptureMode &&
++                cameraState == CameraState.IDLE && cameraMode == CameraMode.PHOTO) {
++                startActivity(Intent(this, SuryaProActivity::class.java))
++            }
++        }
++        suryaPro.setOnClickListener { launchPro() }
++        proButton.setOnLongClickListener { launchPro(); true }
+ 
+         // Set secondary bottom bar button callbacks
+         proButton.setOnClickListener {
+@@ -938,6 +947,8 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+ 
+             // Update secondary top bar buttons
+             aspectRatioButton.isVisible = cameraMode != CameraMode.VIDEO
++            findViewById<Button>(R.id.suryaPro).isVisible = cameraMode == CameraMode.PHOTO &&
++                this@CameraActivity !is SecureCameraActivity && !singleCaptureMode
+             videoQualityButton.isVisible = cameraMode == CameraMode.VIDEO
+             videoFrameRateButton.isVisible = cameraMode == CameraMode.VIDEO
+             videoDynamicRangeButton.isVisible = cameraMode == CameraMode.VIDEO
+@@ -974,6 +985,7 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+             aspectRatioButton.isEnabled = cameraState == CameraState.IDLE
+             effectButton.isEnabled = cameraState == CameraState.IDLE
+             settingsButton.isEnabled = cameraState == CameraState.IDLE
++            findViewById<Button>(R.id.suryaPro).isEnabled = cameraState == CameraState.IDLE
+ 
+             updateSecondaryTopBarButtons()
+ 
+diff --git a/app/src/main/java/org/lineageos/aperture/SuryaProActivity.java b/app/src/main/java/org/lineageos/aperture/SuryaProActivity.java
+new file mode 100644
+index 0000000..4d1eae4
+--- /dev/null
++++ b/app/src/main/java/org/lineageos/aperture/SuryaProActivity.java
+@@ -0,0 +1,402 @@
++// SPDX-License-Identifier: Apache-2.0
++package org.lineageos.aperture;
++
++import android.app.*;
++import android.content.*;
++import android.graphics.*;
++import android.graphics.drawable.GradientDrawable;
++import android.hardware.camera2.*;
++import android.hardware.camera2.params.StreamConfigurationMap;
++import android.media.*;
++import android.net.Uri;
++import android.os.*;
++import android.provider.MediaStore;
++import android.util.*;
++import android.view.*;
++import android.widget.*;
++import java.io.*;
++import java.util.*;
++import java.util.concurrent.*;
++import static android.hardware.camera2.CameraCharacteristics.*;
++
++/** Standalone Camera2 session. Never share the device with the normal CameraX screen. */
++public final class SuryaProActivity extends Activity implements SurfaceHolder.Callback {
++    private final Handler ui = new Handler(Looper.getMainLooper());
++    private final ExecutorService io = Executors.newSingleThreadExecutor();
++    private final List<Button> options = new ArrayList<>();
++    private final List<String> ids = new ArrayList<>();
++    private final Map<String,String> labels = Map.of("0","1×", "21","0.7×", "22","Macro", "1","Selfie");
++    private static final int MINT = 0xff96efcf, DARK = 0xff18272a;
++    private CameraManager manager;
++    private CameraCharacteristics chars;
++    private CameraDevice device;
++    private CameraCaptureSession session;
++    private SurfaceView preview;
++    private FrameLayout frame;
++    private ImageReader reader;
++    private Image rawImage;
++    private TotalCaptureResult rawResult;
++    private TextView status;
++    private Button shoot, lens, quality, exposure, shutter, wb, focus, scene;
++    private String id = "0";
++    private Size output, viewSize;
++    private String last = "Belum ada hasil";
++    private final List<Size> jpegSizes = new ArrayList<>();
++    private final Set<Size> slow = new HashSet<>();
++    private int generation, iso, white = 1, effect, rotation, retries;
++    private long time = 10000000L;
++    private float distance = -1;
++    private boolean active, ready, raw, experimental, busy;
++    private OrientationEventListener orientation;
++    private final Runnable timeout = () -> failed("Tidak ada hasil dari HAL");
++    private int px(int dp) { return Math.round(dp * getResources().getDisplayMetrics().density); }
++    private LinearLayout row(LinearLayout parent) {
++        HorizontalScrollView strip = new HorizontalScrollView(this);
++        strip.setHorizontalScrollBarEnabled(false);
++        strip.setFillViewport(true);
++        LinearLayout group = new LinearLayout(this);
++        group.setGravity(Gravity.CENTER);
++        strip.addView(group); parent.addView(strip, -1, px(52)); return group;
++    }
++    private Button item(LinearLayout parent, String text, Runnable click) {
++        Button b = new Button(this);
++        b.setText(text); b.setTextSize(13); b.setAllCaps(false); b.setTextColor(Color.WHITE);
++        b.setMinWidth(0); b.setMinimumWidth(0); b.setPadding(px(13),0,px(13),0);
++        GradientDrawable bg = new GradientDrawable(); bg.setColor(DARK); bg.setCornerRadius(px(22));
++        b.setBackground(bg); b.setOnClickListener(v -> { if (!busy) click.run(); });
++        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2,px(43));
++        lp.setMargins(px(3),0,px(3),0); parent.addView(b,lp); options.add(b); return b;
++    }
++    private void choose(String title, List<String> values, java.util.function.IntConsumer pick) {
++        new AlertDialog.Builder(this).setTitle(title).setItems(values.toArray(new String[0]),
++            (d,i) -> { if (!busy && active) pick.accept(i); }).show();
++    }
++    @Override protected void onCreate(Bundle state) {
++        super.onCreate(state);
++        manager = getSystemService(CameraManager.class);
++        LinearLayout page = new LinearLayout(this); page.setOrientation(LinearLayout.VERTICAL);
++        page.setBackgroundColor(0xff080f11); page.setGravity(Gravity.CENTER_HORIZONTAL);
++        page.setOnApplyWindowInsetsListener((v,in) -> {
++            Insets p = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
++            v.setPadding(p.left,p.top,p.right,p.bottom); return in;
++        });
++        LinearLayout top = row(page);
++        Button back = item(top,"‹ Foto",this::finish); options.remove(back);
++        lens = item(top,"1×",() -> {
++            List<String> names = new ArrayList<>(); for (String key : ids) names.add(labels.get(key));
++            choose("Pilih kamera", names, i -> select(ids.get(i)));
++        });
++        quality = item(top,"JPEG",this::formatMenu);
++        frame = new FrameLayout(this);
++        preview = new SurfaceView(this); preview.getHolder().addCallback(this);
++        frame.addView(preview,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
++        frame.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> fit());
++        page.addView(frame,new LinearLayout.LayoutParams(-1,0,1));
++        status = new TextView(this); status.setGravity(Gravity.CENTER); status.setTextSize(13);
++        status.setTextColor(MINT); status.setPadding(px(8),0,px(8),0); page.addView(status,-1,px(52));
++        LinearLayout controls = row(page);
++        exposure = item(controls,"ISO",this::isoMenu); shutter = item(controls,"Waktu",this::timeMenu);
++        wb = item(controls,"WB",this::wbMenu); focus = item(controls,"AF",this::focusMenu);
++        LinearLayout bottom = row(page);
++        scene = item(bottom,"Auto",this::sceneMenu);
++        shoot = item(bottom,"●  Potret",this::capture); shoot.setTextColor(Color.BLACK);
++        ((GradientDrawable)shoot.getBackground()).setColor(MINT);
++        item(bottom,"Reset",() -> select(id));
++        item(bottom,"Info",this::report);
++        status.setOnClickListener(v -> report());
++        setContentView(page);
++        orientation = new OrientationEventListener(this) {
++            public void onOrientationChanged(int value) { if (value >= 0) rotation = ((value+45)/90*90)%360; }
++        };
++        try {
++            List<String> available = Arrays.asList(manager.getCameraIdList());
++            for (String key : List.of("0","21","22","1")) if (available.contains(key)) ids.add(key);
++            if (ids.isEmpty() || checkSelfPermission(android.Manifest.permission.CAMERA) != 0) {
++                Toast.makeText(this,"Izinkan kamera di Aperture Surya",Toast.LENGTH_LONG).show(); finish(); return;
++            }
++            select(ids.get(0));
++        } catch (Exception e) { Log.e("SuryaPro","Enumeration",e); finish(); }
++    }
++    private StreamConfigurationMap map() { return chars.get(SCALER_STREAM_CONFIGURATION_MAP); }
++    private Size largest(int fmt) {
++        Size[] sizes = map().getOutputSizes(fmt);
++        if (sizes == null || sizes.length == 0) return null;
++        return Collections.max(Arrays.asList(sizes), Comparator.comparingLong(s -> (long)s.getWidth()*s.getHeight()));
++    }
++    private void report() {
++        String summary = "Kamera " + id + " • " + labels.get(id) + "\nPratinjau: " + viewSize
++            + "\nTarget: " + output + (raw ? " DNG" : experimental ? " Uji JPEG" : " JPEG")
++            + "\nJPEG maksimum: " + jpegSizes.get(0) + "\nJPEG lambat: " + slow
++            + "\n\nTerakhir: " + last;
++        new AlertDialog.Builder(this).setTitle("Diagnostik • T2").setMessage(summary)
++            .setPositiveButton("Tutup",null).show();
++    }
++    private void select(String key) {
++        try {
++            close(); chars=manager.getCameraCharacteristics(key); id=key;
++            // Camera2 splits slower still sizes out of getOutputSizes().
++            jpegSizes.clear(); slow.clear();
++            Size[] high = map().getHighResolutionOutputSizes(ImageFormat.JPEG);
++            if (high != null) Collections.addAll(slow, high);
++            Set<Size> sizes = new LinkedHashSet<>(slow);
++            Collections.addAll(sizes,map().getOutputSizes(ImageFormat.JPEG));
++            jpegSizes.addAll(sizes);
++            jpegSizes.sort(Comparator.comparingLong((Size x) -> (long)x.getWidth()*x.getHeight()).reversed());
++            setFormat(jpegSizes.get(0),false,false);
++        } catch(Exception e) { Log.e("SuryaPro","Select",e); finish(); }
++    }
++    private void setFormat(Size target,boolean dng,boolean trial) {
++        close(); output=target; raw=dng; experimental=trial;
++        iso=effect=0; distance=-1; white=1; time=10000000L;
++        Size[] previews=map().getOutputSizes(SurfaceHolder.class);
++        viewSize=null;
++        for (Size s : previews) {
++            // Xiaomi's main super-resolution table pairs JPEG with PRIVATE 1440x1080.
++            if (trial && id.equals("0") && s.equals(new Size(1440,1080))) {viewSize=s;break;}
++            if (s.getWidth()>1600 || s.getWidth()*3!=s.getHeight()*4) continue;
++            if (viewSize==null || viewSize.getWidth()<s.getWidth()) viewSize=s;
++        }
++        if (viewSize==null) viewSize=previews[0];
++        preview.getHolder().setFixedSize(viewSize.getWidth(),viewSize.getHeight());
++        fit(); reopen();
++    }
++    private Size fallbackSize() {
++        if (experimental || raw) return jpegSizes.get(0);
++        if (slow.contains(output)) {
++            for (Size s : jpegSizes)
++                if (!slow.contains(s) && s.getWidth()*3==s.getHeight()*4) return s;
++            return largest(ImageFormat.JPEG);
++        }
++        return null;
++    }
++    private void fit() {
++        if (viewSize==null || frame.getWidth()==0) return;
++        float ratio=(float)viewSize.getHeight()/viewSize.getWidth();
++        int w=Math.min(frame.getWidth(),Math.round(frame.getHeight()*ratio));
++        if (w>0 && preview.getLayoutParams().width!=w)
++            preview.setLayoutParams(new FrameLayout.LayoutParams(w,Math.round(w/ratio),Gravity.CENTER));
++    }
++    private String mp(Size s) { return Math.round(s.getWidth()*s.getHeight()/1e6)+" MP"; }
++    private void formatMenu() {
++        List<Size> sizes=new ArrayList<>(); List<String> names=new ArrayList<>();
++        for (Size s : jpegSizes) {
++            // Native 4624x3472 is close to 4:3, not exactly 4:3.
++            if (s.equals(jpegSizes.get(0)) || (s.getWidth()>=1600 &&
++                    Math.abs(s.getWidth()*3-s.getHeight()*4)<=s.getHeight()/10)) {
++                sizes.add(s); names.add("JPEG  ·  "+mp(s)+"  ·  "+s+(slow.contains(s)?"  (HD)":""));
++            }
++        }
++        Size dng=largest(ImageFormat.RAW_SENSOR);
++        final int rawIndex=dng==null ? -1 : sizes.size();
++        if (dng!=null) { sizes.add(dng); names.add("RAW / DNG  ·  "+dng); }
++        Size full=chars.get(SENSOR_INFO_PIXEL_ARRAY_SIZE);
++        final int trial=sizes.size();
++        if ((id.equals("0") || id.equals("1")) && full!=null && full.getWidth()>jpegSizes.get(0).getWidth() && !jpegSizes.contains(full)) {
++            sizes.add(full); names.add("Uji JPEG vendor  ·  "+mp(full)+"  ·  "+full);
++        }
++        choose("Resolusi • mode uji bisa ditolak HAL",names,i -> {
++            setFormat(sizes.get(i),i==rawIndex,i==trial);
++        });
++    }
++    private boolean manual() {
++        return has(chars.get(REQUEST_AVAILABLE_CAPABILITIES),REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR)
++            && chars.get(SENSOR_INFO_SENSITIVITY_RANGE)!=null && chars.get(SENSOR_INFO_EXPOSURE_TIME_RANGE)!=null;
++    }
++    private static boolean has(int[] a,int n) { if(a!=null) for(int x:a) if(x==n)return true;return false; }
++    private void isoMenu() {
++        List<Integer> vals=new ArrayList<>(); List<String> text=new ArrayList<>();
++        for (int x:new int[]{0,100,200,400,800,1600,3200,6400}) if(x==0 || chars.get(SENSOR_INFO_SENSITIVITY_RANGE).contains(x)) {
++            vals.add(x); text.add(x==0?"Auto • ISO dan waktu":"ISO "+x);
++        }
++        choose("Sensitivitas",text,i->{iso=vals.get(i);effect=0;update();});
++    }
++    private void timeMenu() {
++        List<Long> vals=new ArrayList<>(); List<String> text=new ArrayList<>();
++        for (int x:new int[]{0,2000,1000,500,250,125,100,60,30,15,8,4,2,1}) {
++            long t=x==0?0:1000000000L/x;
++            if(t==0 || chars.get(SENSOR_INFO_EXPOSURE_TIME_RANGE).contains(t)) {
++                vals.add(t);text.add(x==0?"Auto • ISO dan waktu":"1/"+x+" s");
++            }
++        }
++        choose("Waktu eksposur",text,i->{if(i==0)iso=0;else {time=vals.get(i);if(iso==0)iso=chars.get(SENSOR_INFO_SENSITIVITY_RANGE).clamp(200);}effect=0;update();});
++    }
++    private final String[] whites={"Off","Auto","Pijar","Neon","Neon hangat","Siang","Berawan","Senja","Teduh"};
++    private void wbMenu() {
++        List<Integer> vals=new ArrayList<>(); List<String> text=new ArrayList<>();
++        for(int x:chars.get(CONTROL_AWB_AVAILABLE_MODES))if(x>0&&x<whites.length){vals.add(x);text.add(whites[x]);}
++        choose("White balance",text,i->{white=vals.get(i);effect=0;update();});
++    }
++    private float nearest() { Float f=chars.get(LENS_INFO_MINIMUM_FOCUS_DISTANCE);return f==null?0:f; }
++    private void focusMenu() {
++        List<String> text=new ArrayList<>();List<Float> vals=new ArrayList<>();
++        for(float f:new float[]{-1,0,0.5f,1,2,4,5,7,10}) if(f<=nearest()) {
++            vals.add(f);text.add(f<0?"Autofokus":f==0?"Tak terhingga":"≈ "+Math.round(100/f)+" cm");
++        }
++        choose("Fokus",text,i->{distance=vals.get(i);effect=0;update();});
++    }
++    private final Map<Integer,String> scenes=Map.of(0,"Auto",18,"HDR",5,"Malam",3,"Potret",4,"Lanskap",1,"Wajah",13,"Olahraga");
++    private void sceneMenu() {
++        List<String> text=new ArrayList<>();List<Integer> vals=new ArrayList<>();
++        for(int x:new int[]{0,18,5,3,4,1,13}) if(x==0||has(chars.get(CONTROL_AVAILABLE_SCENE_MODES),x)) {
++            vals.add(x);text.add(scenes.get(x));
++        }
++        choose("Scene Camera2",text,i->{effect=vals.get(i);iso=0;white=1;distance=-1;update();});
++    }
++    private void refresh() {
++        for(Button b:options)b.setEnabled(!busy);
++        shoot.setEnabled(!busy && session!=null);
++        exposure.setEnabled(!busy && manual());shutter.setEnabled(exposure.isEnabled());
++        focus.setEnabled(!busy && nearest()>0); scene.setEnabled(!busy && !raw);
++        for(Button b:options)b.setAlpha(b.isEnabled()?1f:0.45f);
++        lens.setText(labels.get(id));quality.setText((raw?"RAW ":experimental?"Uji ":"JPEG ")+mp(output)+" ▾");
++        exposure.setText(iso==0?"ISO Auto":"ISO "+iso);shutter.setText(iso==0?"Waktu":"1/"+Math.round(1e9/time));
++        focus.setText(nearest()==0?"Tetap":distance<0?"AF":distance==0?"∞":Math.round(100/distance)+" cm");
++        scene.setText(scenes.get(effect));wb.setText("WB "+whites[white]);
++    }
++    private CaptureRequest request(boolean still) throws CameraAccessException {
++        CaptureRequest.Builder b=device.createCaptureRequest(still?CameraDevice.TEMPLATE_STILL_CAPTURE:CameraDevice.TEMPLATE_PREVIEW);
++        b.addTarget(still?reader.getSurface():preview.getHolder().getSurface());
++        if(effect!=0){ b.set(CaptureRequest.CONTROL_MODE,CONTROL_MODE_USE_SCENE_MODE); b.set(CaptureRequest.CONTROL_SCENE_MODE,effect); }
++        else {
++            if(iso!=0){
++                b.set(CaptureRequest.CONTROL_AE_MODE,CONTROL_AE_MODE_OFF);
++                b.set(CaptureRequest.SENSOR_EXPOSURE_TIME,chars.get(SENSOR_INFO_EXPOSURE_TIME_RANGE).clamp(time));
++                b.set(CaptureRequest.SENSOR_SENSITIVITY,iso);
++            }
++            b.set(CaptureRequest.CONTROL_AWB_MODE,white);
++            if(distance>=0){b.set(CaptureRequest.CONTROL_AF_MODE,CONTROL_AF_MODE_OFF);b.set(CaptureRequest.LENS_FOCUS_DISTANCE,distance);}
++            else if(has(chars.get(CONTROL_AF_AVAILABLE_MODES),CONTROL_AF_MODE_CONTINUOUS_PICTURE))b.set(CaptureRequest.CONTROL_AF_MODE,CONTROL_AF_MODE_CONTINUOUS_PICTURE);
++        }
++        if(still&&!raw){ b.set(CaptureRequest.JPEG_ORIENTATION,angle());b.set(CaptureRequest.JPEG_QUALITY,(byte)97); }
++        return b.build();
++    }
++    private int angle(){ return (chars.get(SENSOR_ORIENTATION)+(chars.get(LENS_FACING)==LENS_FACING_FRONT?-rotation:rotation)+360)%360; }
++    private void update() {
++        refresh(); if(session==null)return;
++        try { session.setRepeatingRequest(request(false),null,ui);status.setText(output+"  •  "+(experimental?"Uji vendor":"Siap")); }
++        catch(Exception e){failed("Pengaturan ditolak");}
++    }
++    private void close() {
++        ++generation;ui.removeCallbacks(timeout);
++        if (session!=null) session.close(); session=null;
++        if (device!=null) device.close(); device=null;
++        if (rawImage!=null) rawImage.close();rawImage=null;rawResult=null;
++        if (reader!=null) reader.close();reader=null;busy=false;
++    }
++    private void failed(String text) {
++        last="ID "+id+" • "+output+" + "+viewSize+" • "+text;
++        Size next=fallbackSize(); close();
++        if(next!=null && (raw || !next.equals(output))){
++            Toast.makeText(this,text+" • kembali ke JPEG "+next,Toast.LENGTH_LONG).show();
++            setFormat(next,false,false);
++        }
++        else {refresh();status.setText(text+" • ketuk Reset");}
++    }
++    private void reopen(){close();retries=0;refresh();int token=generation;ui.postDelayed(()->{if(token==generation)open();},350);}
++    @SuppressWarnings("MissingPermission")
++    private void open() {
++        if(!active||!ready||device!=null||chars==null)return;
++        int token=generation;status.setText("Membuka "+labels.get(id)+"…");
++        try {manager.openCamera(id,new CameraDevice.StateCallback(){
++            public void onDisconnected(CameraDevice c){c.close();if(token==generation)failed("Kamera terputus");}
++            public void onError(CameraDevice c,int code){c.close();if(token!=generation)return;
++                if((code==ERROR_CAMERA_IN_USE||code==ERROR_MAX_CAMERAS_IN_USE)&&retries++<2){
++                    close();int next=generation;ui.postDelayed(()->{if(next==generation)open();},500);
++                }else failed("Kamera ditolak: "+code);
++            }
++            public void onOpened(CameraDevice c){
++                if(token!=generation){c.close();return;}device=c;
++                try {
++                    reader=ImageReader.newInstance(output.getWidth(),output.getHeight(),raw?ImageFormat.RAW_SENSOR:ImageFormat.JPEG,2);
++                    reader.setOnImageAvailableListener(r->{if(token==generation && r==reader)receive(r);},ui);
++                    c.createCaptureSession(Arrays.asList(preview.getHolder().getSurface(),reader.getSurface()),new CameraCaptureSession.StateCallback(){
++                        public void onConfigured(CameraCaptureSession s){if(token!=generation){s.close();return;}session=s;update();}
++                        public void onConfigureFailed(CameraCaptureSession s){if(token==generation)failed("Ukuran tidak didukung");}
++                    },ui);
++                }catch(Exception e){failed("Sesi ditolak");}
++            }
++        },ui);}catch(Exception e){failed("Kamera tidak tersedia");}
++    }
++    private int shotAngle;
++    private void capture(){
++        if(session==null||busy)return;busy=true;refresh();status.setText("Memotret…");
++        int token=generation;shotAngle=angle();ui.postDelayed(timeout,12000);
++        try { session.capture(request(true),new CameraCaptureSession.CaptureCallback(){
++            @Override public void onCaptureCompleted(CameraCaptureSession s,CaptureRequest req,TotalCaptureResult result){
++                if(token==generation&&raw&&busy){rawResult=result;saveRaw();}
++            }
++            @Override public void onCaptureFailed(CameraCaptureSession s,CaptureRequest req,CaptureFailure failure){if(token==generation)failed("Gagal memotret");}
++        },ui);}catch(Exception e){failed("Permintaan ditolak");}
++    }
++    private void receive(ImageReader r){
++        try {
++            Image image=r.acquireNextImage();if(image==null)return;
++            if(!busy){image.close();return;}
++            if(raw){rawImage=image;saveRaw();return;}
++            try(image){java.nio.ByteBuffer data=image.getPlanes()[0].getBuffer();byte[] jpeg=new byte[data.remaining()];data.get(jpeg);
++                BitmapFactory.Options bounds=new BitmapFactory.Options();bounds.inJustDecodeBounds=true;
++                BitmapFactory.decodeByteArray(jpeg,0,jpeg.length,bounds);
++                if(bounds.outWidth<=0||bounds.outHeight<=0){failed("JPEG tidak valid");return;}
++                save(jpeg,null,null,null,new Size(bounds.outWidth,bounds.outHeight));}
++        } catch(Exception e){failed("Gagal membaca foto");}
++    }
++    private void saveRaw(){
++        if(rawImage==null||rawResult==null)return;
++        if(!Objects.equals(rawResult.get(CaptureResult.SENSOR_TIMESTAMP),rawImage.getTimestamp())) {failed("Metadata RAW tidak cocok");return;}
++        // Keep the reader alive until DngCreator has finished using its image.
++        ImageReader owner=reader;reader=null;Image image=rawImage;rawImage=null;
++        TotalCaptureResult result=rawResult;rawResult=null;
++        owner.setOnImageAvailableListener(null,null);session.close();session=null;device.close();device=null;
++        save(null,image,result,owner,output);
++    }
++    private void save(byte[] jpeg,Image image,TotalCaptureResult result,ImageReader owner,Size actual){
++        ui.removeCallbacks(timeout);int token=generation,deg=shotAngle;CameraCharacteristics metadata=chars;
++        Size target=output;
++        boolean mismatch=image==null && !actual.equals(target) &&
++            !(actual.getHeight()==target.getWidth() && actual.getWidth()==target.getHeight());
++        Size next=mismatch ? fallbackSize() : null;
++        String details="ID "+id+" • pratinjau "+viewSize+"\nDiminta "+target+" → "+actual;
++        status.setText("Menyimpan "+actual+"…");
++        io.execute(()->{
++            ContentResolver resolver=getContentResolver();Uri uri=null;boolean ok=false;
++            try {
++                ContentValues row=new ContentValues();
++                row.put(MediaStore.Images.Media.DISPLAY_NAME,"SURYA_"+System.currentTimeMillis()+(image==null?".jpg":".dng"));
++                row.put(MediaStore.Images.Media.MIME_TYPE,image==null?"image/jpeg":"image/x-adobe-dng");
++                row.put(MediaStore.Images.Media.RELATIVE_PATH,"DCIM/Aperture Surya");row.put(MediaStore.Images.Media.IS_PENDING,1);
++                uri=Objects.requireNonNull(resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,row));
++                try(OutputStream stream=Objects.requireNonNull(resolver.openOutputStream(uri))){
++                    if(image==null)stream.write(jpeg);
++                    else try(DngCreator writer=new DngCreator(metadata,result)){
++                        writer.setOrientation(new int[]{1,6,3,8}[deg/90]);writer.writeImage(stream,image);
++                    }
++                }
++                row.clear();row.put(MediaStore.Images.Media.IS_PENDING,0);ok=resolver.update(uri,row,null,null)>0;
++            }catch(Exception e){Log.e("SuryaPro","Save",e);}
++            finally {if(image!=null)image.close();if(owner!=null)owner.close();}
++            if(!ok&&uri!=null)try{resolver.delete(uri,null,null);}catch(Exception ignored){}
++            String message=ok?"Tersimpan • "+actual+" • "+mp(actual):"Tidak dapat menyimpan foto";
++            ui.post(()->{if(token!=generation)return;busy=false;refresh();status.setText(message);
++                last=details+"\n"+message;
++                if (mismatch) {
++                    if(next!=null && !next.equals(target)) {
++                        last+="\nFoto berikutnya: JPEG "+next;
++                        setFormat(next,false,false);
++                    }
++                    if(active && !isFinishing()) new AlertDialog.Builder(this)
++                        .setTitle("Resolusi tidak sesuai").setMessage(last)
++                        .setPositiveButton("OK",null).show();
++                } else {
++                    Toast.makeText(this,message,Toast.LENGTH_SHORT).show();
++                    if(owner!=null)reopen();
++                }
++            });
++        });
++    }
++    @Override public void surfaceCreated(SurfaceHolder h){ready=true;if(active)reopen();}
++    @Override public void surfaceChanged(SurfaceHolder h,int f,int w,int height){}
++    @Override public void surfaceDestroyed(SurfaceHolder h){ready=false;close();}
++    @Override protected void onResume(){super.onResume();active=true;orientation.enable();if(chars!=null)reopen();}
++    @Override protected void onPause(){active=false;orientation.disable();close();super.onPause();}
++    @Override protected void onDestroy(){io.shutdown();super.onDestroy();}
++}
+diff --git a/app/src/main/java/org/lineageos/aperture/ui/LensSelectorLayout.kt b/app/src/main/java/org/lineageos/aperture/ui/LensSelectorLayout.kt
+index 243ca96..80a733b 100644
+--- a/app/src/main/java/org/lineageos/aperture/ui/LensSelectorLayout.kt
++++ b/app/src/main/java/org/lineageos/aperture/ui/LensSelectorLayout.kt
+@@ -108,6 +108,10 @@ class LensSelectorLayout @JvmOverloads constructor(
+                             onResetZoomRatioCallback()
+                         }
+                     }
++                    if (camera.cameraId == "22") {
++                        layoutParams = LayoutParams(54.px, 32.px).apply { setMargins(5) }
++                        isAllCaps = false
++                    }
+                     text = formatZoomRatio(camera.intrinsicZoomRatio)
+                 }
+ 
+@@ -167,7 +171,9 @@ class LensSelectorLayout @JvmOverloads constructor(
+     private fun updateButtonAttributes(button: Button, currentCamera: Boolean) {
+         button.isSelected = currentCamera
+         val formattedZoomRatio = formatZoomRatio(buttonToApproximateZoomRatio[button]!!)
+-        button.text = if (currentCamera) {
++        button.text = if (buttonToCamera[button]?.cameraId == "22") {
++            "Macro"
++        } else if (currentCamera) {
+             "${formattedZoomRatio}×"
+         } else {
+             formattedZoomRatio
+diff --git a/app/src/main/java/org/lineageos/aperture/utils/RROResources.kt b/app/src/main/java/org/lineageos/aperture/utils/RROResources.kt
+index 2e624d9..d4cadfd 100644
+--- a/app/src/main/java/org/lineageos/aperture/utils/RROResources.kt
++++ b/app/src/main/java/org/lineageos/aperture/utils/RROResources.kt
+@@ -25,14 +25,7 @@ class RROResources private constructor(val context: Context, private val package
+         resources.getStringArray(getIdentifier(id))
+ 
+     companion object {
+-        fun getAutoGeneratedRROResources(context: Context) =
+-            listOf(
+-                "org.lineageos.aperture.auto_generated_rro_product__",
+-                "org.lineageos.aperture.auto_generated_rro_vendor__",
+-            ).mapNotNull {
+-                runCatching {
+-                    RROResources(context, it)
+-                }.getOrNull()
+-            }
++        // Read the Surya configuration from this APK, not the stock camera overlay.
++        fun getAutoGeneratedRROResources(context: Context): List<RROResources> = emptyList()
+     }
+ }
+diff --git a/app/src/main/res/layout/activity_camera.xml b/app/src/main/res/layout/activity_camera.xml
+index f3b4c70..ad1bd52 100644
+--- a/app/src/main/res/layout/activity_camera.xml
++++ b/app/src/main/res/layout/activity_camera.xml
+@@ -141,6 +141,10 @@
+                 android:layout_width="16dp"
+                 android:layout_height="match_parent" />
+ 
++            <Button android:id="@+id/suryaPro"
++                style="@style/Theme.Aperture.Camera.SecondaryTopBarButton"
++                android:drawableTop="@drawable/ic_pro_button" android:text="Pro • MP" />
++
+             <!-- Photo mode specific settings -->
+             <Button
+                 android:id="@+id/aspectRatioButton"
+diff --git a/app/src/main/res/values/config.xml b/app/src/main/res/values/config.xml
+index 39d9698..7d9c50b 100644
+--- a/app/src/main/res/values/config.xml
++++ b/app/src/main/res/values/config.xml
+@@ -5,11 +5,11 @@
+ -->
+ <resources>
+     <!-- Enable auxiliary cameras selector. -->
+-    <bool name="config_enableAuxCameras">false</bool>
++    <bool name="config_enableAuxCameras">true</bool>
+ 
+     <!-- List of ID of auxiliary cameras that must be ignored by the app. -->
+     <string-array name="config_ignoredAuxCameraIds">
+-        <!-- No camera is ignored by default. -->
++        <item>25</item><item>61</item><item>100</item><item>101</item>
+     </string-array>
+ 
+     <!-- Decide whether to ignore auxiliary cameras that
+@@ -55,7 +55,9 @@
+              </string-array>
+     -->
+     <string-array name="config_additionalVideoConfigurations">
+-        <!-- No additional configuration is added by default. -->
++        <item>0</item><item>fhd</item><item>60|120</item>
++        <item>0</item><item>hd</item><item>60</item>
++        <item>21</item><item>hd|fhd</item><item>60</item>
+     </string-array>
+ 
+     <!-- An array of triplets made of (camera ID, approximate zoom ratio, exact zoom ratio).
+diff --git a/build.gradle.kts b/build.gradle.kts
+index 917750d..1f23a8b 100644
+--- a/build.gradle.kts
++++ b/build.gradle.kts
+@@ -7,5 +7,4 @@
+ plugins {
+     alias(libs.plugins.android.application) apply false
+     alias(libs.plugins.kotlin.android) apply false
+-    alias(libs.plugins.lineageos.generatebp) apply false
+ }
+diff --git a/gradle.properties b/gradle.properties
+index f8eca05..e0930e7 100644
+--- a/gradle.properties
++++ b/gradle.properties
+@@ -9,7 +9,7 @@
+ # http://www.gradle.org/docs/current/userguide/build_environment.html
+ # Specifies the JVM arguments used for the daemon process.
+ # The setting is particularly useful for tweaking memory settings.
+-org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
++org.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8
+ # When configured, Gradle will run in incubating parallel mode.
+ # This option should only be used with decoupled projects. For more details, visit
+ # https://developer.android.com/r/tools/gradle-multi-project-decoupled-projects
+diff --git a/settings.gradle.kts b/settings.gradle.kts
+index aaedea1..07aeeab 100644
+--- a/settings.gradle.kts
++++ b/settings.gradle.kts
+@@ -29,4 +29,3 @@ dependencyResolutionManagement {
+ 
+ rootProject.name = "Aperture"
+ include(":app")
+-include(":lens_launcher")

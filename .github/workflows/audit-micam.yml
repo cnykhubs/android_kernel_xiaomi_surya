@@ -369,6 +369,8 @@ jobs:
       - name: Apply pinned Aperture T2 and handoff trial
         run: |
           set -euo pipefail
+          trap 'echo "::error::Setup failed at line $LINENO"; tail -15 "$RUNNER_TEMP/handoff-error.log" | sed "s|^|::error::|"' ERR
+          exec 2>"$RUNNER_TEMP/handoff-error.log"
           echo '1b31cc0e54151038c0b7b1041bd3f4ff2e0b797a175372e8a03dbaf0f09c1b40  Aperture-Surya-T2.patch' | sha256sum -c
           git init -q "$RUNNER_TEMP/aperture"
           git -C "$RUNNER_TEMP/aperture" fetch -q --depth 1 https://github.com/LineageOS/android_packages_apps_Aperture.git c0b22441a59953f9f9f5bb5b1fb5079c4ce61caa
