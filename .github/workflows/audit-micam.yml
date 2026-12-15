@@ -66,6 +66,8 @@ jobs:
                           for method in cls.get_methods():
                               if re.search(r'capture|stream|session|surface|size|qcfa|pixel|prepare', method.get_name(), re.I):
                                   pixel_methods.append(cls.get_name() + '->' + method.get_name())
+                      if cls.get_name().endswith(('/pixel/PixelModule;', '/pixel/PixelModuleDevice;')):
+                          print('::warning::Pixel class hierarchy: ' + cls.get_name() + ' -> ' + cls.get_superclassname())
                       if cls.get_name().endswith('/pixel/PixelModuleDevice;'):
                           names = sorted({method.get_name() for method in cls.get_methods()})
                           print('::warning::PixelModuleDevice methods: ' + ', '.join(names)[:6000])
@@ -75,7 +77,8 @@ jobs:
                               continue
                           method_name = method.get_name()
                           class_name = re.sub(r'[^A-Za-z0-9_/$;.-]', '', cls.get_name())
-                          if class_name.endswith('/pixel/PixelModuleDevice;') and method_name in ('getOperatingMode', 'getOpMode'):
+                          if ((class_name.endswith('/pixel/PixelModuleDevice;') and method_name in ('getOperatingMode', 'getOpMode')) or
+                              (class_name.endswith('/pixel/PixelModule;') and method_name == 'isParallelSessionEnable')):
                               sequence = []
                               for offset, ins in method.get_instructions_idx():
                                   if ins.get_name().startswith(('const', 'if-', 'goto', 'return', 'invoke-', 'iget', 'sget', 'move')):
