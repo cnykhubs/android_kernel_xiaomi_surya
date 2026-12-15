@@ -1,13 +1,13 @@
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 44d4ca8..d65957b 100644
+index 44d4ca8..f75c83e 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -19,4 +19,4 @@ android {
          targetSdk = 35
 -        versionCode = 2
 -        versionName = "1.1-test2"
-+        versionCode = 6
-+        versionName = "1.3-test2-handoff-r2"
++        versionCode = 7
++        versionName = "1.3-test2-handoff-r3"
      }
 diff --git a/app/src/main/java/org/lineageos/aperture/CameraActivity.kt b/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
 index 3a583a7..bce0006 100644
@@ -70,7 +70,8 @@ index 3a583a7..bce0006 100644
 +            handler.postDelayed(deadline, 8000)
 +            state.observe(this, observer)
          }
-@@ -1223,3 +1264,23 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+@@ -1223,4 +1264,24 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+ 
 -        // Check again for permissions and re-bind the use cases
 -        permissionsGatedCallback.runAfterPermissionsCheck()
 +        // The Camera2 test screen can still be closing when this activity resumes.
@@ -207,7 +208,7 @@ index 0000000..6c7148c
 +    }
 +}
 diff --git a/app/src/main/java/org/lineageos/aperture/SuryaProActivity.java b/app/src/main/java/org/lineageos/aperture/SuryaProActivity.java
-index 4d1eae4..3482ca0 100644
+index 4d1eae4..73fdc57 100644
 --- a/app/src/main/java/org/lineageos/aperture/SuryaProActivity.java
 +++ b/app/src/main/java/org/lineageos/aperture/SuryaProActivity.java
 @@ -40,2 +40,3 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
@@ -231,19 +232,23 @@ index 4d1eae4..3482ca0 100644
 +        if (active) status.setText("Kamera sebelumnya belum tertutup • ketuk Reset");
 +    };
      private int px(int dp) { return Math.round(dp * getResources().getDisplayMetrics().density); }
-@@ -193,3 +208,6 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
+@@ -193,3 +208,10 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
          final int trial=sizes.size();
 -        if ((id.equals("0") || id.equals("1")) && full!=null && full.getWidth()>jpegSizes.get(0).getWidth() && !jpegSizes.contains(full)) {
-+        // Only the rear main camera has a pinned vendor full-resolution JPEG table.
-+        // SENSOR_INFO_PIXEL_ARRAY_SIZE alone does not advertise a valid output stream;
-+        // the front camera's 5184x3880 array is not an output size and is downscaled by HAL.
-+        if (id.equals("0") && full!=null && full.getWidth()>jpegSizes.get(0).getWidth() && !jpegSizes.contains(full)) {
++        // Keep the front-camera vendor test, but request its largest advertised JPEG
++        // output. Pixel-array dimensions (5184x3880) are not a supported JPEG stream
++        // on this HAL; that request was silently downscaled to 1920x1440.
++        if (id.equals("1") && full!=null && full.getWidth()>jpegSizes.get(0).getWidth()) {
++            Size supported=jpegSizes.get(0);
++            sizes.add(supported);
++            names.add("Uji JPEG vendor · maksimum didukung "+mp(supported)+" · "+supported);
++        } else if (id.equals("0") && full!=null && full.getWidth()>jpegSizes.get(0).getWidth() && !jpegSizes.contains(full)) {
              sizes.add(full); names.add("Uji JPEG vendor  ·  "+mp(full)+"  ·  "+full);
-@@ -280,2 +298,3 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
+@@ -280,2 +302,3 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
          ++generation;ui.removeCallbacks(timeout);
 +        openWanted=false; CameraHandoff.cancel(tryOpen); ui.removeCallbacks(handoffTimeout);
          if (session!=null) session.close(); session=null;
-@@ -285,2 +304,19 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
+@@ -285,2 +308,19 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
      }
 +    private void showMismatchDialog(String message) {
 +        if (!active || isFinishing() || isDestroyed()) return;
@@ -263,7 +268,7 @@ index 4d1eae4..3482ca0 100644
 +        if (dialog != null && dialog.isShowing()) dialog.dismiss();
 +    }
      private void failed(String text) {
-@@ -294,3 +330,9 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
+@@ -294,3 +334,9 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
      }
 -    private void reopen(){close();retries=0;refresh();int token=generation;ui.postDelayed(()->{if(token==generation)open();},350);}
 +    private void reopen(){
@@ -274,7 +279,7 @@ index 4d1eae4..3482ca0 100644
 +        CameraHandoff.awaitIdle(tryOpen);
 +    }
      @SuppressWarnings("MissingPermission")
-@@ -298,8 +340,18 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
+@@ -298,8 +344,18 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
          if(!active||!ready||device!=null||chars==null)return;
 +        if (!CameraHandoff.isIdle()) { reopen(); return; }
          int token=generation;status.setText("Membuka "+labels.get(id)+"…");
@@ -296,24 +301,24 @@ index 4d1eae4..3482ca0 100644
 +                    close(); openWanted=true; ui.postDelayed(handoffTimeout,8000);
 +                    CameraHandoff.awaitIdle(tryOpen);
                  }else failed("Kamera ditolak: "+code);
-@@ -307,2 +359,4 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
+@@ -307,2 +363,4 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
              public void onOpened(CameraDevice c){
 +                Log.d("SuryaPro","opened token "+token+" gen "+generation);
 +                CameraHandoff.opened(c,open);
                  if(token!=generation){c.close();return;}device=c;
-@@ -317,3 +371,3 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
+@@ -317,3 +375,3 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
              }
 -        },ui);}catch(Exception e){failed("Kamera tidak tersedia");}
 +        },ui);}catch(Exception e){ Log.e("SuryaPro","Open",e); CameraHandoff.openFailed(open); failed("Kamera tidak tersedia"); }
      }
-@@ -385,5 +439,3 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
+@@ -385,5 +443,3 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
                      }
 -                    if(active && !isFinishing()) new AlertDialog.Builder(this)
 -                        .setTitle("Resolusi tidak sesuai").setMessage(last)
 -                        .setPositiveButton("OK",null).show();
 +                    showMismatchDialog(last);
                  } else {
-@@ -399,4 +451,4 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
+@@ -399,4 +455,4 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
      @Override protected void onResume(){super.onResume();active=true;orientation.enable();if(chars!=null)reopen();}
 -    @Override protected void onPause(){active=false;orientation.disable();close();super.onPause();}
 -    @Override protected void onDestroy(){io.shutdown();super.onDestroy();}

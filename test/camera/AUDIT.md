@@ -322,23 +322,21 @@ the handoff fix and require separate device tests.
 ### Follow-up from the user's 20:53 screenshot
 
 The screenshot shows the front camera (ID 1) requested `5184x3880` and saved
-`1920x1440`. Source tracing found that `SuryaProActivity.formatMenu()` offered
-the front sensor's `SENSOR_INFO_PIXEL_ARRAY_SIZE` as “Uji JPEG vendor”, even
-though pixel-array dimensions alone do not mean Camera2 advertises them as a
-supported JPEG output. On the pinned HAL metadata, front ID 1 advertises up to
-`2592x1940`, not `5184x3880`. The menu now exposes that vendor-size experiment
-only for rear main ID 0; the front camera uses its advertised JPEG output sizes.
-This should prevent selecting the unsupported 20 MP front-camera test size; it
-does not establish that every advertised output captures at its nominal size.
+`1920x1440`. `5184x3880` is the front sensor's pixel-array size, not an
+advertised JPEG output. The pinned HAL advertises JPEG up to `2592x1940` for
+ID 1. The first follow-up (versionCode 6) incorrectly hid the front-camera
+vendor test instead of correcting it. The current change keeps that test choice
+but maps it to the largest advertised JPEG size (`2592x1940`), so the app's
+ImageReader requests a supported size rather than `5184x3880`. This addresses
+the unsupported-size mismatch; it does not unlock a 20 MP front JPEG or prove
+the HAL returns every advertised output at its nominal dimensions.
 
-The follow-up is versionCode 6 / `1.3-test2-handoff-r2`. GitHub Actions run
-`49556775841` built and signed the APK successfully, passed the
-`CameraHandoffHostTest`, and uploaded artifact
-`Aperture-Surya-T2-Handoff-EXPERIMENTAL`. Device retest remains pending. The
-mismatch dialog is still intentionally shown if the HAL returns an image size
-different from the selected standard output. The separate v5 dialog-lifecycle
-fix only prevents that dialog leaking during an activity transition; it cannot
-make an unsupported sensor size work.
+The corrected follow-up is versionCode 7 / `1.3-test2-handoff-r3`; CI build is
+pending. Device retest remains pending. The mismatch dialog is still
+intentionally shown if the HAL returns an image size different from the
+selected output. The separate v5 dialog-lifecycle fix only prevents that
+dialog leaking during an activity transition; it cannot make an unsupported
+sensor size work.
 
 The package uses the same test package name but is signed with a newly
 generated per-run key, so it cannot update an installed build in place. The
