@@ -331,11 +331,14 @@ only for rear main ID 0; the front camera uses its advertised JPEG output sizes.
 This should prevent selecting the unsupported 20 MP front-camera test size; it
 does not establish that every advertised output captures at its nominal size.
 
-The follow-up is versionCode 6 / `1.3-test2-handoff-r2`; CI build and device
-retest are pending. The mismatch dialog is still intentionally shown if the
-HAL returns an image size different from the selected standard output. The
-separate v5 dialog-lifecycle fix only prevents that dialog leaking during an
-activity transition; it cannot make an unsupported sensor size work.
+The follow-up is versionCode 6 / `1.3-test2-handoff-r2`. GitHub Actions run
+`49556775841` built and signed the APK successfully, passed the
+`CameraHandoffHostTest`, and uploaded artifact
+`Aperture-Surya-T2-Handoff-EXPERIMENTAL`. Device retest remains pending. The
+mismatch dialog is still intentionally shown if the HAL returns an image size
+different from the selected standard output. The separate v5 dialog-lifecycle
+fix only prevents that dialog leaking during an activity transition; it cannot
+make an unsupported sensor size work.
 
 The package uses the same test package name but is signed with a newly
 generated per-run key, so it cannot update an installed build in place. The
