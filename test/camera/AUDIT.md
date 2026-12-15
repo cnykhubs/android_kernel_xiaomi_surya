@@ -270,7 +270,13 @@ use it as the handoff deliverable.
 
 The package uses the same test package name but is signed with a newly
 generated per-run key, so it cannot update an installed build in place. The
-APK and bundled v3 one-boot ZIP are experimental. Device testing, including
-install/uninstall behavior, repeat handoffs, process death, reboot rollback,
-and camera capture, remains pending. Do not combine the ZIP with other camera
-modules, and do not describe this as a production or persistent fix.
+APK and bundled v3 one-boot ZIP are experimental. The v3 ZIP is a separate,
+legacy CameraService JPEG trial—not part of the handoff fix and not needed to
+test the APK. Although one successful JPEG was reported, later device logs
+showed a provider crash while that trial was active. Do not enable or flash
+that ZIP for handoff testing; if it is already enabled, disable it in
+KernelSU and reboot to stock first. For the APK-only test, no recovery or
+kernel flashing is needed; remove the test APK to roll it back. Device testing
+of handoffs, process death, and capture remains pending. Do not combine the ZIP
+with other camera modules, and do not describe either item as a production or
+persistent fix.
