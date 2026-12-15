@@ -58,17 +58,18 @@ jobs:
           exec 2>"$RUNNER_TEMP/elf.err"
           if ! python3 test/camera/prepare.py reports/manifest.xml > reports/prepare.log 2>&1; then
             trap - ERR
-            cat reports/prepare.log >&2
+            sed 's/^/::error::/' reports/prepare.log >&2
             exit 1
           fi
           if ! python3 test/camera/elf_check.py --report reports/stock.json > reports/stock-check.log 2>&1; then
             trap - ERR
-            cat reports/stock-check.log >&2
+            sed 's/^/::error::/' reports/stock-check.log >&2
             exit 1
           fi
           if ! python3 -B -m unittest discover -s test/camera -v > reports/host-tests.log 2>&1; then
             trap - ERR
-            cat reports/host-tests.log | tee -a "$GITHUB_STEP_SUMMARY" >&2
+            cat reports/host-tests.log >> "$GITHUB_STEP_SUMMARY"
+            sed 's/^/::error::/' reports/host-tests.log >&2
             exit 1
           fi
       - name: Initialize standalone pinned source manifest
