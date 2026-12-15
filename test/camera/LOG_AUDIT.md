@@ -105,3 +105,15 @@ kernel/HAL repair is established by the supplied evidence.
 Until then, preserve all error messages and reject unknown/flushed requests;
 do not invent EEPROM calibration data or treat the separate symptoms as one
 failure chain.
+
+## Follow-up source fix candidate
+
+The audit's earlier caution remains: temporal log order does not establish
+causation. Independently, source inspection shows the callback reads `req.in_q`
+under `link->lock`, while queue insertions, flush/clear, and worker-side
+validation use `link->req.lock`. The current candidate serializes that initial
+lookup with the queue's mutex and keeps the worker's second validation. It does
+not turn a flushed request into a valid request; the cancellation/`-ENOENT`
+behavior is retained. Static checks verify this source contract. This narrow
+race fix is aimed at concurrent queue access, not the separate CCI EEPROM
+failures or v3 provider crash; build and device testing are still required.

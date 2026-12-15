@@ -373,3 +373,23 @@ failure. It has been withdrawn from the candidate source; do not use that
 artifact as a camera fix. No kernel/HAL patch or flash package is currently
 supported by the supplied evidence. Keep the error messages intact and do not
 invent EEPROM calibration data.
+
+### Follow-up: narrow CRM race candidate
+
+The request logs alone do not prove that the callback/flush ordering is a bug,
+but source inspection confirms a concrete queue synchronization mismatch:
+`cam_req_mgr_cb_add_req()` holds `link->lock` while reading `req.in_q`, whereas
+queue insertion, flush/clear, and worker-side lookup use `link->req.lock`. The
+callback now takes `link->req.lock` for that initial lookup. The queue mutex is
+released before any return or work enqueue; the worker continues to revalidate
+the ID under that same mutex. Thus a request flushed after this initial check
+is still rejected by the worker, and an already-flushed ID remains `-ENOENT`.
+No cancellation is bypassed and no request is resurrected.
+
+This is a focused, testable fix for the source-level unsynchronized read and
+can prevent the lookup racing with queue mutation. It is not evidence that the
+CCI/EEPROM report timeouts or the separate provider `-EINVAL`/SIGABRT are fixed,
+and it cannot guarantee that request 38/77 will be accepted during teardown.
+Four static source-contract tests and the CI kernel build are required before
+producing an installer. Device camera stress validation remains required; test
+steps and limits are in `CRM_QUEUE_LOCK_TEST.md`.

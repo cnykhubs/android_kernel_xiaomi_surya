@@ -2506,8 +2506,10 @@ static int cam_req_mgr_cb_add_req(struct cam_req_mgr_add_request *add_req)
 	}
 	spin_unlock_bh(&link->link_state_spin_lock);
 
-	/* Validate if req id is present in input queue */
+	/* The input queue is protected by req.lock, not link->lock. */
+	mutex_lock(&link->req.lock);
 	idx = __cam_req_mgr_find_slot_for_req(link->req.in_q, add_req->req_id);
+	mutex_unlock(&link->req.lock);
 	if (idx < 0) {
 		CAM_ERR(CAM_CRM, "req %lld not found in in_q", add_req->req_id);
 		rc = -ENOENT;
