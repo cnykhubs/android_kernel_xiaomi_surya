@@ -265,8 +265,32 @@ artifact `16881679669`, `Aperture-Surya-T2-Handoff-EXPERIMENTAL`. The artifact
 contains the APK, T2 patch, handoff diff, v3 one-boot ZIP, and `SHA256SUMS`.
 The handoff diff SHA-256 is
 `d09cf70392cf4c4fedd4a24ce1c4204928904cfcc6e48964cac3e83db9acbc33`.
-The earlier artifact `16862955930` was versionCode 3 and is superseded; do not
-use it as the handoff deliverable.
+The earlier artifacts `16862955930` (versionCode 3) and `16881679669`
+(versionCode 4) are superseded by the follow-up build; do not use them as the
+latest handoff deliverable.
+
+### Device-log follow-up
+
+A user-submitted Termux log (2026-12-15, 20:31:35–20:35:16 local time) records
+ten SuryaPro `open` → `opened` → `closed` sequences across IDs 0, 1, 21 and 22;
+no handoff timeout or SuryaPro open/error callback was logged. This is useful
+single-device evidence that those opens completed and closed, not proof of
+reliability or a comprehensive handoff test. No `FATAL EXCEPTION`, `SIGABRT`,
+or cameraserver death appears in this capture.
+
+The log does show `WindowLeaked` at 20:32:49.372 from the resolution-mismatch
+`AlertDialog` in `SuryaProActivity.save()` while the test app was being brought
+forward. The follow-up source now tracks that dialog, refuses to show it when
+the activity is inactive/destroyed, and dismisses it on pause/destroy. This
+addresses the concrete UI lifecycle defect; a fresh device run is needed to
+verify it. Later CameraX buffer-queue errors at 20:35:05 occur during screen
+teardown, followed by `CameraDevice.onClosed()` at 20:35:06; this capture does
+not establish a cameraserver crash. Vendor CamX error-level diagnostics are
+present, but the log alone does not prove they caused a user-visible failure.
+
+The follow-up trial increments the APK to versionCode 5 /
+`1.3-test2-handoff-r1`. Its CI build and artifact are pending. The prior CI run
+and artifact above document versionCode 4 only.
 
 The package uses the same test package name but is signed with a newly
 generated per-run key, so it cannot update an installed build in place. The

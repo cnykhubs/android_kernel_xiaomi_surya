@@ -410,7 +410,7 @@ jobs:
           "$tools/apksigner" sign --ks "$RUNNER_TEMP/test.p12" --ks-pass env:TESTPASS --key-pass env:TESTPASS --out "$RUNNER_TEMP/handoff-deliverables/Aperture-Surya-T2-Handoff.apk" "$apk"
           rm -f "$RUNNER_TEMP/test.p12"
           "$tools/apksigner" verify --verbose "$RUNNER_TEMP/handoff-deliverables/Aperture-Surya-T2-Handoff.apk"
-          "$tools/aapt" dump badging "$RUNNER_TEMP/handoff-deliverables/Aperture-Surya-T2-Handoff.apk" | grep -F "package: name='id.surya.aperture.test2' versionCode='4'"
+          "$tools/aapt" dump badging "$RUNNER_TEMP/handoff-deliverables/Aperture-Surya-T2-Handoff.apk" | grep -F "package: name='id.surya.aperture.test2' versionCode='5'"
           test "$(gh api "repos/$GH_REPO/actions/runs/49497954898" --jq '.status + " " + .conclusion + " " + .head_sha')" = 'completed success 8ed941142c6c0be5202727e8739ef0791661ed6b'
           gh run download 49497954898 -n Aperture-JPEG-EXPERIMENTAL-v3-one-boot -D "$RUNNER_TEMP/v3-artifact"
           echo 'ddc6f1880e2c0072fa14c63c9fe3a57b7e96908088c38086fcba164379dc03a1  '"$RUNNER_TEMP/v3-artifact/Surya-Aperture-JPEG-Trial-v3-OneBoot.zip" | sha256sum -c
