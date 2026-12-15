@@ -117,3 +117,12 @@ not turn a flushed request into a valid request; the cancellation/`-ENOENT`
 behavior is retained. Static checks verify this source contract. This narrow
 race fix is aimed at concurrent queue access, not the separate CCI EEPROM
 failures or v3 provider crash; build and device testing are still required.
+
+The focused CRM candidate was cross-compiled and packaged successfully by CI
+for commit `e0e2b53871a3dfc539329ffb407991fb1a3180c3` (run
+[49565070845](https://github.com/cnykhubs/android_kernel_xiaomi_surya/actions/runs/49565070845),
+artifact `Surya-KernelSU-Next-AnyKernel3-e0e2b538.zip`). This makes a matching
+kernel installer available for controlled testing, not a validated repair.
+The artifact download through this sandbox failed with an EOF from GitHub's
+artifact-blob host; it remains available in the run's Artifacts UI. Device
+validation is still outstanding.

@@ -45,3 +45,16 @@ modules or the old one-boot CameraService JPEG experiment.
 Passing the source checks or kernel build is not device validation. Do not
 promote the candidate to a daily/production kernel unless the repeated device
 checks pass and the actual event behavior is understood.
+
+## Candidate build
+
+The source candidate at commit `e0e2b53871a3dfc539329ffb407991fb1a3180c3`
+passed all four static checks and the CI kernel build/package verification in
+run [49565070845](https://github.com/cnykhubs/android_kernel_xiaomi_surya/actions/runs/49565070845).
+The test installer is the run artifact `Surya-KernelSU-Next-AnyKernel3-e0e2b538.zip`.
+Download it from that run's **Artifacts** section and verify the device model,
+archive name, and commit before installation. It is a persistent AnyKernel3
+installer, not a one-boot overlay. Keep stock/recovery access ready. The CI
+result establishes compilation and package integrity only; it is not device
+boot, camera, cancellation, or stability validation. Do not flash it as a fix
+for the unrelated CCI/EEPROM timeout or provider-crash report.

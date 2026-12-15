@@ -393,3 +393,14 @@ and it cannot guarantee that request 38/77 will be accepted during teardown.
 Four static source-contract tests and the CI kernel build are required before
 producing an installer. Device camera stress validation remains required; test
 steps and limits are in `CRM_QUEUE_LOCK_TEST.md`.
+
+The focused CRM queue-lock candidate was rebuilt and package-verified for
+commit `e0e2b53871a3dfc539329ffb407991fb1a3180c3` in CI run
+[49565070845](https://github.com/cnykhubs/android_kernel_xiaomi_surya/actions/runs/49565070845).
+The matching test installer, `Surya-KernelSU-Next-AnyKernel3-e0e2b538.zip`, is
+available under that run's Artifacts section. The sandbox could not fetch the
+artifact blob (EOF); download it directly from the Actions run. Build/package
+success is not device validation. Follow `CRM_QUEUE_LOCK_TEST.md`; the
+installer is persistent, and stock/recovery access should be prepared before
+testing. It is not claimed to repair the separate CCI/EEPROM or provider-crash
+reports.
