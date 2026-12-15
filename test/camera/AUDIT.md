@@ -257,40 +257,65 @@ ECJ compilation/execution and compilation of the changed Android activity
 against an Android API jar passed. The seven mount-safety/one-boot Python tests
 also passed locally. These are source/host checks; they do not run Android
 callbacks or exercise the device's vendor camera stack. CI run
-[49547144469](https://github.com/cnykhubs/android_kernel_xiaomi_surya/actions/runs/49547144469)
-completed successfully on commit `78dfa913a83616d04f6f7f436aaccaa605e54769`;
+[49553499756](https://github.com/cnykhubs/android_kernel_xiaomi_surya/actions/runs/49553499756)
+completed successfully on commit `8ff66f89d42fbc75aaa0c0a5989aef7c46dd90e8`.
 `build_handoff_trial` passed host `javac`/execution, APK build/signature and
-versionCode 4 checks, verified the pinned v3 ZIP checksum, and uploaded
-artifact `16881679669`, `Aperture-Surya-T2-Handoff-EXPERIMENTAL`. The artifact
-contains the APK, T2 patch, handoff diff, v3 one-boot ZIP, and `SHA256SUMS`.
-The handoff diff SHA-256 is
-`d09cf70392cf4c4fedd4a24ce1c4204928904cfcc6e48964cac3e83db9acbc33`.
-The earlier artifacts `16862955930` (versionCode 3) and `16881679669`
-(versionCode 4) are superseded by the follow-up build; do not use them as the
-latest handoff deliverable.
+versionCode 5 checks, and the pinned v3 ZIP checksum. It uploaded artifact
+`16886490371`, `Aperture-Surya-T2-Handoff-EXPERIMENTAL`, containing the APK,
+T2 patch, handoff diff, v3 one-boot ZIP, and `SHA256SUMS`. The handoff diff
+SHA-256 is
+`c90254a0d3d198744fff4e3fbd3fbacd2baec8be29dff95d131a82e8c8aec310`.
+Artifacts `16862955930` (versionCode 3) and `16881679669` (versionCode 4) are
+superseded; use only the latest artifact for this source iteration.
 
-### Device-log follow-up
+### Device-log follow-up and error triage
 
-A user-submitted Termux log (2026-12-15, 20:31:35–20:35:16 local time) records
-ten SuryaPro `open` → `opened` → `closed` sequences across IDs 0, 1, 21 and 22;
-no handoff timeout or SuryaPro open/error callback was logged. This is useful
-single-device evidence that those opens completed and closed, not proof of
-reliability or a comprehensive handoff test. No `FATAL EXCEPTION`, `SIGABRT`,
-or cameraserver death appears in this capture.
+The user-submitted Termux capture is 6.1 MB / 48,419 lines, spanning
+2026-12-15 20:31:35–20:35:16 local time. It contains 6,766 logcat `E` records,
+mostly repeated proprietary CamX/CHI/provider diagnostics; severity `E` here
+does not by itself mean a process crash. The file contains no
+`FATAL EXCEPTION`, fatal signal, tombstone, or cameraserver death.
 
-The log does show `WindowLeaked` at 20:32:49.372 from the resolution-mismatch
-`AlertDialog` in `SuryaProActivity.save()` while the test app was being brought
-forward. The follow-up source now tracks that dialog, refuses to show it when
-the activity is inactive/destroyed, and dismisses it on pause/destroy. This
-addresses the concrete UI lifecycle defect; a fresh device run is needed to
-verify it. Later CameraX buffer-queue errors at 20:35:05 occur during screen
-teardown, followed by `CameraDevice.onClosed()` at 20:35:06; this capture does
-not establish a cameraserver crash. Vendor CamX error-level diagnostics are
-present, but the log alone does not prove they caused a user-visible failure.
+Ten SuryaPro `open` → `opened` → `closed` sequences appear across camera IDs
+0, 1, 21 and 22. No SuryaPro `onError`/`onDisconnected` or handoff-timeout log
+appears. Each observed open in this capture completed and then closed, and
+CameraX reports camera ID 21 `CLOSED` before SuryaPro opens camera ID 0 at
+20:32:53.537 / 20:32:53.627. This is encouraging evidence from one device
+session, not a reliability claim or a comprehensive handoff test.
 
-The follow-up trial increments the APK to versionCode 5 /
-`1.3-test2-handoff-r1`. Its CI build and artifact are pending. The prior CI run
-and artifact above document versionCode 4 only.
+One actionable app defect is proven: `WindowLeaked` at 20:32:49.372 comes from
+the resolution-mismatch `AlertDialog` in `SuryaProActivity.save()` as the test
+app is relaunched. The follow-up source tracks the dialog, refuses to show it
+when the activity is inactive/finishing/destroyed, and dismisses it on
+`onPause`/`onDestroy`. CI built versionCode 5 / `1.3-test2-handoff-r1`; this
+specific lifecycle correction still needs a fresh device reproduction test.
+
+There is one kernel `CAM_ERR`: at 20:33:14.363, camera 22 is shutting down
+with requests 74–78 being flushed; the kernel logs request 77 absent from the
+input queue. The corresponding checked-in `cam_req_mgr_cb_add_req()` validates
+the request ID and returns `-ENOENT` when it has already been removed. CamX
+then reports cancelled/error requests, completes sensor/HW release, and
+CameraService disconnects camera 22; `SuryaPro.onClosed` follows at 20:33:14.530
+and camera 21 opens afterward. This is consistent with a late request callback
+during flush, not evidence by itself of a kernel crash or a broken handoff.
+Changing the kernel to accept an unknown/flushed request would weaken queue
+integrity, so no kernel change is justified by this trace.
+
+Camera3 reports `No such device (-19)` / abandoned BufferQueue entries while
+CameraX surfaces are being torn down at 20:34:46 and 20:35:05; the final
+camera-0 close callback arrives at 20:35:06.178. The sequence is consistent
+with cancellation during screen/surface teardown, but the log cannot prove
+whether the user-visible recording was finalized correctly. CamX emits many
+vendor `ERROR` diagnostics and pending-node dumps; those proprietary vendor
+components are not source-controlled here, and no provider crash accompanies
+them in this capture. Do not suppress these messages or patch kernel/HAL
+behavior without a reproducible failing request and a source-level cause.
+
+CameraX logs `No supported EncoderProfiles` for some camera/quality queries,
+while also reporting AVC 30-fps profiles for supported sizes. Its fallback
+behavior may handle unsupported camera/quality combinations; this capture does
+not verify playback, bitrate, video quality, or 60 fps. Those remain outside
+the handoff fix and require separate device tests.
 
 The package uses the same test package name but is signed with a newly
 generated per-run key, so it cannot update an installed build in place. The
