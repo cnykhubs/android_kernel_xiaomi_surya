@@ -188,3 +188,24 @@ jobs:
               print('::warning::PHOTO SETTERS ' + ' | '.join(n + ': ' + ', '.join(r[:4]) for n,r in preferred[i:i+8])[:3900])
           print('::warning::PHOTO SETTER COUNTS ' + str(len(found)) + ' total, ' + str(len(preferred)) + ' preferred')
           PY
+      - name: Inspect existing experimental release without installing it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download v4-los22-surya-mivi-vendor --repo cnykhubs/micam --pattern 'SuryaMiuiCamera-surya-LOS22-v4-mivi-vendor.zip' --dir "$RUNNER_TEMP"
+          file="$RUNNER_TEMP/SuryaMiuiCamera-surya-LOS22-v4-mivi-vendor.zip"
+          echo '9ae7d5701fa1fcf345f2304f7167b9270e30ea5a6bbde0e36c0fce49746e683a  '"$file" | sha256sum -c
+          python3 - "$file" <<'PY'
+          import hashlib, sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              names = z.namelist()
+              print('::warning::EXPERIMENTAL RELEASE entries ' + str(len(names)))
+              for group in ('system/vendor/', 'vendor/', 'system/priv-app/', 'system/etc/permissions/', 'META-INF/'):
+                  paths = [n for n in names if n.startswith(group)]
+                  print('::warning::RELEASE ' + group + ': ' + (' | '.join(paths[:25])[:3500] or 'none'))
+              for n in ('module.prop', 'customize.sh', 'service.sh', 'post-fs-data.sh'):
+                  if n in names:
+                      data = z.read(n)
+                      print('::warning::RELEASE ' + n + ' sha256=' + hashlib.sha256(data).hexdigest() + ' bytes=' + str(len(data)))
+          PY
