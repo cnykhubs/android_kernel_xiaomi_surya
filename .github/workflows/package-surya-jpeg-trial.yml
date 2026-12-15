@@ -1,0 +1,55 @@
+name: Package experimental Aperture JPEG trial
+on:
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 21dec09ee9b93382c745b9994d661702afd195e8
+          persist-credentials: false
+      - name: Retrieve and revalidate the exact successful build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          run=49463287069
+          test "$(gh api "repos/$GH_REPO/actions/runs/$run" --jq '.status + " " + .conclusion + " " + .head_sha')" = 'completed success 21dec09ee9b93382c745b9994d661702afd195e8'
+          gh run download "$run" -n UNVERIFIED-CameraService-build-only-DO-NOT-FLASH -D "$RUNNER_TEMP/candidate"
+          test -f "$RUNNER_TEMP/candidate/patched"
+          python3 - "$RUNNER_TEMP/candidate" <<'PY'
+          import hashlib, json, pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          result = json.loads((p / 'comparison.json').read_text())
+          actual = hashlib.sha256((p / 'patched').read_bytes()).hexdigest()
+          assert actual == result['patched']['sha256'], 'artifact and build report disagree'
+          print('::notice::Candidate SHA256 ' + actual)
+          PY
+          python3 -m unittest discover -s test/camera -p 'test_oneboot.py'
+          python3 test/camera/package.py "$RUNNER_TEMP/candidate"
+      - name: Retrieve and verify the isolated Aperture T2 APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/deliverables"
+          gh release download aperture-surya-test-2 --repo "$GH_REPO" --pattern Aperture-Surya-test2.apk --dir "$RUNNER_TEMP/deliverables"
+          apk="$RUNNER_TEMP/deliverables/Aperture-Surya-test2.apk"
+          echo '4dfe02de2248860fe3a0a5f8b5a502cf3e0a189cac8d00b75e69001cb5eeb35b  '"$apk" | sha256sum -c
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/apksigner" verify --verbose --print-certs "$apk"
+          "$tools/aapt" dump badging "$apk" | grep -F "package: name='id.surya.aperture.test2'"
+          cp "$RUNNER_TEMP/candidate/Surya-CameraService-OneBoot.zip" "$RUNNER_TEMP/deliverables/"
+          sha256sum "$RUNNER_TEMP/deliverables/"* > "$RUNNER_TEMP/deliverables/SHA256SUMS"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Aperture-JPEG-EXPERIMENTAL-one-boot
+          path: ${{ runner.temp }}/deliverables/*
+          if-no-files-found: error
