@@ -197,15 +197,16 @@ jobs:
           file="$RUNNER_TEMP/SuryaMiuiCamera-surya-LOS22-v4-mivi-vendor.zip"
           echo '9ae7d5701fa1fcf345f2304f7167b9270e30ea5a6bbde0e36c0fce49746e683a  '"$file" | sha256sum -c
           python3 - "$file" <<'PY'
-          import hashlib, sys, zipfile
+          import base64, hashlib, sys, zipfile
           with zipfile.ZipFile(sys.argv[1]) as z:
               names = z.namelist()
               print('::warning::EXPERIMENTAL RELEASE entries ' + str(len(names)))
+              print('::warning::RELEASE ALL PATHS ' + ' | '.join(names)[:3900])
               for group in ('system/vendor/', 'vendor/', 'system/priv-app/', 'system/etc/permissions/', 'META-INF/'):
                   paths = [n for n in names if n.startswith(group)]
                   print('::warning::RELEASE ' + group + ': ' + (' | '.join(paths[:25])[:3500] or 'none'))
               for n in ('module.prop', 'customize.sh', 'service.sh', 'post-fs-data.sh'):
                   if n in names:
                       data = z.read(n)
-                      print('::warning::RELEASE ' + n + ' sha256=' + hashlib.sha256(data).hexdigest() + ' bytes=' + str(len(data)))
+                      print('::warning::RELEASE ' + n + ' sha256=' + hashlib.sha256(data).hexdigest() + ' bytes=' + str(len(data)) + ' base64=' + base64.b64encode(data).decode())
           PY
