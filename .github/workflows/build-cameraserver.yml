@@ -66,7 +66,7 @@ jobs:
             sed 's/^/::error::/' reports/stock-check.log
             exit 1
           fi
-          if ! python3 -B -m unittest discover -s test/camera -v > reports/host-tests.log 2>&1; then
+          if ! (cd test/camera && python3 -B -m unittest -v test_mount_safety test_oneboot test_oneboot_v2 test_platform test_prune_graph test_radio test_selfie_20mp_candidate) > reports/host-tests.log 2>&1; then
             trap - ERR
             cat reports/host-tests.log >> "$GITHUB_STEP_SUMMARY"
             awk '/^ERROR:|^FAIL:/{show=1} show{print} /^Ran [0-9]+ tests/{print; show=0}' reports/host-tests.log | sed 's/^/::error::/'
