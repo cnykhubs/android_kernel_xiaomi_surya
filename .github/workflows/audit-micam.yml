@@ -61,6 +61,9 @@ jobs:
                       continue
                   dex = DEX(archive.read(name))
                   for cls in dex.get_classes():
+                      if cls.get_name().endswith('/pixel/PixelModuleDevice;'):
+                          names = sorted({method.get_name() for method in cls.get_methods()})
+                          print('::warning::PixelModuleDevice methods: ' + ', '.join(names)[:6000])
                       for method in cls.get_methods():
                           code = method.get_code()
                           if not code:
