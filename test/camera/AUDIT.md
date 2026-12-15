@@ -292,9 +292,11 @@ specific lifecycle correction still needs a fresh device reproduction test.
 
 There is one kernel `CAM_ERR`: at 20:33:14.363, camera 22 is shutting down
 with requests 74–78 being flushed; the kernel logs request 77 absent from the
-input queue. The corresponding checked-in `cam_req_mgr_cb_add_req()` validates
-the request ID and returns `-ENOENT` when it has already been removed. CamX
-then reports cancelled/error requests, completes sensor/HW release, and
+input queue. The checked-in `cam_req_mgr_process_flush_req()` for
+`CAM_REQ_MGR_FLUSH_TYPE_ALL` clears request IDs and resets the queue before
+calling each device's `flush_req`; `cam_req_mgr_cb_add_req()` validates later
+callbacks against that queue and returns `-ENOENT` when the request was flushed.
+CamX then reports cancelled/error requests, completes sensor/HW release, and
 CameraService disconnects camera 22; `SuryaPro.onClosed` follows at 20:33:14.530
 and camera 21 opens afterward. This is consistent with a late request callback
 during flush, not evidence by itself of a kernel crash or a broken handoff.
