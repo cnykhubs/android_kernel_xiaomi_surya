@@ -1,0 +1,59 @@
+# Front selfie 20 MP: isolated CameraService test candidate
+
+## Evidence basis
+
+Use the v3-active `dumpsys media.camera` audit in
+[`SELFIE_20MP_DUMPSYS_AUDIT.md`](SELFIE_20MP_DUMPSYS_AUDIT.md). Camera 1's
+standard Android stream list exposes JPEG only through 2592 x 1940, but the
+Xiaomi `availableStreamConfigurations` and
+`availableLimitStreamConfigurations` both list the vendor BLOB entry
+5184 x 3880. The patch below tests whether standard framework rounding is
+preventing the app from using that HAL-advertised vendor stream.
+
+## Candidate source files
+
+- `aperture-handoff.diff` adds a camera-1-only `5184x3880` selection to the
+  isolated test app (versionCode 8 / `1.4-test-selfie20mp-r1`). It does not
+  broaden the normal camera size list.
+- `experimental-surya-selfie-jpeg.diff` is an incremental patch applied after
+  the original v3 `experimental-surya-jpeg.diff`. Together they bypass rounding
+  only for nonprivileged `id.surya.aperture.test2`, logical (non-physical)
+  camera, exact Surya device and vendor build `df90a68016`, JPEG/BLOB + JFIF,
+  and the exact vendor sizes: rear ID 0 at 9248 x 6944 (existing v3 behavior),
+  or front ID 1 at 5184 x 3880 (new test). Other clients, cameras, sizes, RAW,
+  and formats continue through normal rounding.
+- `test_selfie_20mp_candidate.py` checks patch applicability against the pinned
+  CameraService source when `SURYA_AV_SOURCE` is supplied, compiles the exact
+  client and stream predicates as a host test, and checks the app test option.
+
+This does not modify camera HAL metadata, fake a standard capability, or add a
+20 MP mode to every app. The existing CameraService full-size trial in the v3
+module is camera-0-only; this is a separate camera-1-scoped experiment.
+
+## Validation and safety limits
+
+The host checks are not a CameraService build or device capture. Before any
+device test, build CameraService from the pinned source, compare its ELF with
+the stock executable, and package it only in a separately gated one-boot test
+module. Do not replace the active v3 module in place, combine modules, or
+install a persistent kernel for this camera test. Disable v3 and reboot to the
+stock camera server first; keep a reliable safe-mode/rollback route.
+
+If a separately reviewed test module is produced, capture one front JPEG and
+record all of the following: requested ImageReader size, CameraService's
+configured stream size, HAL configure/capture result, buffer dimensions, JPEG
+SOF dimensions, provider/camera-service liveness, and logs through clean
+camera close. A successful vendor metadata entry alone is not a successful
+capture. Stop immediately on provider death, camera ID loss, or failed
+rollback. Do not claim the mode is fixed unless the saved JPEG is actually
+5184 x 3880 and repeated capture/close cycles are stable.
+
+## Stock comparison
+
+No extra stock log is needed to identify the vendor-vs-standard metadata
+mismatch or to prepare this narrowly gated candidate. To claim the same vendor
+entry and behavior are present with v3 disabled, the missing comparison is a
+stock-boot camera-1 `dumpsys media.camera` with the same characteristic fields
+plus a controlled 5184 x 3880 capture's configured stream and actual JPEG
+result. `SELFIE_20MP_DUMPSYS_AUDIT.md` lists these exact fields; do not send an
+unfiltered logcat in place of them.

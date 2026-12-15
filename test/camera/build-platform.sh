@@ -25,7 +25,7 @@ test -z "$(git -C "$av" status --porcelain)" || { echo 'Dirty frameworks/av'; ex
 python3 "$probe/verify.py" "$av"
 SURYA_AV_SOURCE="$av" python3 -m unittest discover -s "$probe" -p 'test_experimental_jpeg.py' -v
 SURYA_AV_SOURCE="$av" python3 -m unittest discover -s "$probe" -p 'test_jpeg_buffer.py' -v
-patches=("$probe/experimental-surya-jpeg.diff" "$probe/experimental-jpeg-buffer.diff" "$probe/guard-raw.diff")
+patches=("$probe/experimental-surya-jpeg.diff" "$probe/experimental-surya-selfie-jpeg.diff" "$probe/experimental-jpeg-buffer.diff" "$probe/guard-raw.diff")
 git -C "$av" apply --check "${patches[@]}"
 restore() {
     git -C "$av" apply --reverse "${patches[@]}" || { echo 'Patch revert failed; discard this tree'; exit 1; }

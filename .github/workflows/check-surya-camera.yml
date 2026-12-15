@@ -31,6 +31,11 @@ jobs:
           done
       - name: Check JPEG sizing and RAW session handling with host stubs
         run: python3 test/camera/verify.py av guard
+      - name: Check front 20 MP vendor-stream candidate
+        env:
+          SURYA_AV_SOURCE: ${{ github.workspace }}/av
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest test_selfie_20mp_candidate -v
+        working-directory: test/camera
       - name: Cross-compile stream matcher for Android 15 ARM64
         working-directory: guard
         run: |

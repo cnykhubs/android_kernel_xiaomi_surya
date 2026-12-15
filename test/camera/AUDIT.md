@@ -404,3 +404,21 @@ success is not device validation. Follow `CRM_QUEUE_LOCK_TEST.md`; the
 installer is persistent, and stock/recovery access should be prepared before
 testing. It is not claimed to repair the separate CCI/EEPROM or provider-crash
 reports.
+
+### Correction: front-camera vendor 20 MP stream in v3-active dumpsys
+
+The earlier statement that front camera ID 1 had no 20 MP JPEG output relied on
+standard Android stream metadata only. Review of the already supplied, v3-active
+`dumpsys media.camera` shows standard JPEG max `2592x1940`, no standard
+`ULTRA_HIGH_RESOLUTION_SENSOR` capability, but Xiaomi vendor stream and
+limit-stream metadata both contain BLOB-format `5184x3880` (`[33 5184 3880 0]`).
+The sensor pixel array is also `5184x3880`, while its reported active array is
+`2592x1940`. Therefore the Xiaomi HAL advertises a vendor-specific full-size
+front JPEG path; it is not yet proven to configure or capture successfully.
+The earlier 20 MP request being saved as `1920x1440` is consistent with a
+standard-stream rounding/configuration mismatch, but this dump cannot show which
+stage changed the dimensions. Full field-by-field review and a narrowly scoped
+test proposal are recorded in `SELFIE_20MP_DUMPSYS_AUDIT.md`. No stock comparison
+is needed to establish the metadata discrepancy; a same-camera stock dump plus
+one captured-stream result is needed before claiming the path works with the
+v3 module disabled.

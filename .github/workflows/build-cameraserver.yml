@@ -100,6 +100,9 @@ jobs:
           repo sync --no-tags --no-clone-bundle --fail-fast -j2 frameworks/av
           test "$(git -C frameworks/av rev-parse HEAD)" = c312a7accf37b3651974b6aac5a85a097705b82f
           python3 "$GITHUB_WORKSPACE/test/camera/verify.py" frameworks/av | tee "$GITHUB_WORKSPACE/reports/tests.txt"
+          SURYA_AV_SOURCE="$PWD/frameworks/av" PYTHONDONTWRITEBYTECODE=1 \
+            python3 -m unittest discover -s "$GITHUB_WORKSPACE/test/camera" \
+            -p 'test_selfie_20mp_candidate.py' -v | tee "$GITHUB_WORKSPACE/reports/selfie-20mp-tests.txt"
       - name: Sync platform and vendor inputs
         run: |
           set -euo pipefail

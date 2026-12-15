@@ -1,0 +1,32 @@
+diff --git a/services/camera/libcameraservice/api2/CameraDeviceClient.cpp b/services/camera/libcameraservice/api2/CameraDeviceClient.cpp
+index cff861e..dc0ae49 100644
+--- a/services/camera/libcameraservice/api2/CameraDeviceClient.cpp
++++ b/services/camera/libcameraservice/api2/CameraDeviceClient.cpp
+@@ -1039,7 +1039,8 @@ binder::Status CameraDeviceClient::createStream(
+                 mDevice->infoPhysical(physicalCameraId), sensorPixelModesUsed, dynamicRangeProfile,
+                 streamUseCase, timestampBase, mirrorMode, colorSpace, /*respectSurfaceSize*/false,
+                 mPrivilegedClient,
+-                /*suryaTestJpeg*/ !mPrivilegedClient && mCameraIdStr == "0" &&
++                /*suryaTestJpeg*/ !mPrivilegedClient &&
++                        (mCameraIdStr == "0" || mCameraIdStr == "1") &&
+                         physicalCameraId.empty() && getPackageName() == "id.surya.aperture.test2" &&
+                         android::base::GetProperty("ro.product.device", "") == "surya" &&
+                         android::base::GetProperty("ro.vendor.build.version.incremental", "") ==
+diff --git a/services/camera/libcameraservice/utils/SessionConfigurationUtils.cpp b/services/camera/libcameraservice/utils/SessionConfigurationUtils.cpp
+index b0cb3a7..9e733a9 100644
+--- a/services/camera/libcameraservice/utils/SessionConfigurationUtils.cpp
++++ b/services/camera/libcameraservice/utils/SessionConfigurationUtils.cpp
+@@ -587,9 +587,11 @@ binder::Status createSurfaceFromGbp(
+     // JPEG output for the isolated Surya test app. This does not grant camera
+     // privileges or change RAW, other resolutions, or other clients.
+     const bool suryaFullJpeg = suryaTestJpeg && format == HAL_PIXEL_FORMAT_BLOB &&
+-            dataSpace == HAL_DATASPACE_V0_JFIF && width == 9248 && height == 6944;
++            dataSpace == HAL_DATASPACE_V0_JFIF &&
++            ((logicalCameraId == "0" && width == 9248 && height == 6944) ||
++             (logicalCameraId == "1" && width == 5184 && height == 3880));
+     if (suryaFullJpeg) {
+-        ALOGI("Surya test: passing full-size JPEG surface without rounding");
++        ALOGI("Surya test: passing exact vendor-listed full-size JPEG without rounding");
+     }
+     if (flexibleConsumer && isPublicFormat(format) && !respectSurfaceSize && !suryaFullJpeg &&
+             !SessionConfigurationUtils::roundBufferDimensionNearest(width, height,

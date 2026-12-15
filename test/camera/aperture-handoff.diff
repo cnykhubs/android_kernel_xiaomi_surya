@@ -6,8 +6,8 @@ index 44d4ca8..f75c83e 100644
          targetSdk = 35
 -        versionCode = 2
 -        versionName = "1.1-test2"
-+        versionCode = 7
-+        versionName = "1.3-test2-handoff-r3"
++        versionCode = 8
++        versionName = "1.4-test-selfie20mp-r1"
      }
 diff --git a/app/src/main/java/org/lineageos/aperture/CameraActivity.kt b/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
 index 3a583a7..bce0006 100644
@@ -232,23 +232,22 @@ index 4d1eae4..73fdc57 100644
 +        if (active) status.setText("Kamera sebelumnya belum tertutup • ketuk Reset");
 +    };
      private int px(int dp) { return Math.round(dp * getResources().getDisplayMetrics().density); }
-@@ -193,3 +208,10 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
+@@ -193,3 +208,9 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
          final int trial=sizes.size();
 -        if ((id.equals("0") || id.equals("1")) && full!=null && full.getWidth()>jpegSizes.get(0).getWidth() && !jpegSizes.contains(full)) {
-+        // Keep the front-camera vendor test, but request its largest advertised JPEG
-+        // output. Pixel-array dimensions (5184x3880) are not a supported JPEG stream
-+        // on this HAL; that request was silently downscaled to 1920x1440.
-+        if (id.equals("1") && full!=null && full.getWidth()>jpegSizes.get(0).getWidth()) {
-+            Size supported=jpegSizes.get(0);
-+            sizes.add(supported);
-+            names.add("Uji JPEG vendor · maksimum didukung "+mp(supported)+" · "+supported);
++        // Experimental only: camera 1's Xiaomi stream metadata lists a 5184x3880
++        // JPEG, but the standard Camera2 list tops out at 2592x1940. Pair this
++        // option only with the exact, gated CameraService rounding-bypass trial.
++        if (id.equals("1") && full!=null && full.getWidth()==5184 && full.getHeight()==3880) {
++            sizes.add(full);
++            names.add("Uji selfie vendor 20 MP · "+mp(full)+" · "+full);
 +        } else if (id.equals("0") && full!=null && full.getWidth()>jpegSizes.get(0).getWidth() && !jpegSizes.contains(full)) {
              sizes.add(full); names.add("Uji JPEG vendor  ·  "+mp(full)+"  ·  "+full);
-@@ -280,2 +302,3 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
+@@ -280,2 +301,3 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
          ++generation;ui.removeCallbacks(timeout);
 +        openWanted=false; CameraHandoff.cancel(tryOpen); ui.removeCallbacks(handoffTimeout);
          if (session!=null) session.close(); session=null;
-@@ -285,2 +308,19 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
+@@ -285,2 +307,19 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
      }
 +    private void showMismatchDialog(String message) {
 +        if (!active || isFinishing() || isDestroyed()) return;
