@@ -351,92 +351,25 @@ of handoffs, process death, and capture remains pending. Do not combine the ZIP
 with other camera modules, and do not describe either item as a production or
 persistent fix.
 
-### Kernel/HAL triage follow-up: EEPROM CCI, CRM/ISP, and provider crash
+### Raw log cross-audit: CCI, CRM flushes, and provider crash
 
-No source-level root cause common to these events is established. A narrowly
-scoped CRM queue-lock candidate is now present for compilation and testing; it
-does not claim to fix the separate EEPROM timeout or provider crash.
+A line-by-line review of the submitted captures is recorded in
+[`LOG_AUDIT.md`](LOG_AUDIT.md). The handoff file has two distinct CCI/EEPROM
+page-write timeouts at 10.773 s and 12.320 s; its later logcat section repeats
+those same events. The request-38 event occurs after CRM flush 39 and ends with
+successful sensor/hardware cleanup. In the Aperture capture, camera 22 begins
+disconnect before CRM flush 78; request 77 is then missing, CamX reports
+canceled/pending request errors, and disconnect plus sensor cleanup complete.
+These sequences do not prove the source lock mismatch caused the request
+errors. The separate v3 provider-crash report (`rc=-22`/SIGABRT) is not present
+in either uploaded raw file and cannot be tied to these flushes or the CCI
+errors.
 
-- Surya's `arch/arm64/configs/surya_defconfig` enables `CONFIG_SPECTRA_CAMERA`;
-  it does not enable `CONFIG_MSM_AIS`. The relevant CCI implementation for this
-  build is therefore `drivers/media/platform/msm/camera/cam_sensor_module/cam_cci/`,
-  not the separate AIS implementation. In the active CCI path,
-  `cam_cci_wait()` waits up to `CCI_TIMEOUT` (1500 ms) for a queue report; on
-  timeout it dumps registers only when `DUMP_CCI_REGISTERS` is enabled, flushes
-  the master queue, clears pending report bookkeeping, and returns
-  `-ETIMEDOUT`. The IRQ handler records a pending queue error on CCI error
-  interrupts and distinguishes NACK (`-EREMOTEIO`) from other bus/queue errors
-  (`-EIO`). The supplied EEPROM log records timeout and `rc=-110`, but does not
-  include the CCI IRQ status/register dump needed to identify which hardware
-  event failed to complete. `cam_eeprom_read_memory()` receives the EEPROM page
-  map from packet/config data and logs slot 1, address `0x6e`, map 0 when its
-  page write fails. The checked device tree and log do not establish the
-  EEPROM's physical mapping or whether the missing report is caused by device,
-  bus, power, or configuration. Increasing timeout or retrying a write would
-  not be justified without that evidence.
-- The request-manager path is separate. `cam_req_mgr_process_flush_req()`
-  clears/flushes queued requests and `cam_req_mgr_cb_add_req()` rejects a
-  callback whose request ID is no longer queued. The observed flush ID 39 then
-  callback ID 38 (and similar IDs 61/77) fits a late callback after flush; it
-  does not establish whether upstream ordering, vendor callback timing, or a
-  synchronization defect caused the ordering. On the detailed 247.624 s
-  sequence, camera 0 / IMX682 had acquired and started successfully; the CRM
-  flush and `req 38 not found` occurred together, configuration returned
-  `-ENOENT`, and sensor stop/release completed about 84 ms later. This is not
-  evidence of IFE resource-acquire failure or provider crash for that event.
-
-  A separate source concern is visible: the flush clears `in_q` while holding
-  `link->req.lock`, but `cam_req_mgr_cb_add_req()` searches that same queue
-  while holding `link->lock`; meanwhile queue scheduling and worker processing
-  use `link->req.lock`. Thus the initial callback lookup is not serialized
-  against queue mutation. This is a source-level synchronization gap, but it is
-  not proven to cause this trace: when callback ID 38 is handled after the
-  flush has completed, it should still be rejected as absent even with a shared
-  lock. The patch now protects the callback's input-queue lookup with
-  `req.lock` and retains `-ENOENT` for missing/flushed IDs. The worker still
-  revalidates under the same mutex before modifying request tables, preventing
-  an accepted callback from resurrecting a flushed request. This is a test
-  candidate for the unsynchronized lookup, not a claim that the logged config
-  failure is repaired. `test/camera/test_crm_queue_lock.py` checks these source
-  invariants; it is not a runtime race test. Device stress testing must verify
-  camera open, stream reconfigure/switch, close, and flush behavior before
-  treating the change as a fix.
-- The v3 crash audit describes an IFE/CSID acquire failure `rc=-22` followed by
-  provider SIGABRT, with `CSLAcquireHardwareHW` and `IFENode::AcquireResources`
-  in the native stack. The kernel's acquire path contains several independent
-  `-EINVAL` validations and resource-reservation failures; the submitted
-  report does not identify which branch returned the error. The overlapping
-  framework connection is a clue, not proof. This report is not tied by logs
-  to the EEPROM timeout or the CRM callback events, and no provider crash was
-  found in the separate handoff capture.
-
-Workflow run [49558297793](https://github.com/cnykhubs/android_kernel_xiaomi_surya/actions/runs/49558297793)
-completed successfully. Its `build_handoff_trial`, `package_v2`,
-`package_v3`, and `inspect` jobs passed; the generic `package` job was skipped.
-This validates the workflow's APK checks and artifact packaging only. It is
-not a kernel build, HAL test, device boot, or validation of camera behavior.
-Any future CCI diagnosis should capture the active driver's IRQ status and
-register dump at failure, plus the exact EEPROM packet/map and power sequence;
-ISP diagnosis needs the full acquire request and kernel/vendor log around the
-first failing IFE/CSID reservation. Until then, these remain separate,
-unresolved symptoms. The CRM lock candidate now has a successful kernel
-build/package; do not treat it as a fix until the documented device stress test
-passes and the logged event is understood.
-
-### CRM queue-lock candidate build result
-
-Commit `0d5d0d22adbc0cf5b15c07e61b2607b4e9321898` adds the narrow queue-lookup
-mutex guard, source-contract tests, and the device-test checklist in
-`CRM_QUEUE_LOCK_TEST.md`. All four local source-contract tests passed. CI run
+A narrow CRM queue-lock patch was briefly built as artifact in CI run
 [49561174387](https://github.com/cnykhubs/android_kernel_xiaomi_surya/actions/runs/49561174387)
-completed successfully: the source test passed, the Surya `Image.gz-dtb` build
-passed, and the workflow packaged and verified the AnyKernel3 installer against
-the built kernel and DTB. The candidate test ZIP is the artifact
-`Surya-KernelSU-Next-AnyKernel3-0d5d0d22.zip` (21,427,558 bytes); the matching
-kernel outputs/config are in artifact
-`surya-KernelSU-Next-r584948b-0d5d0d22adbc0cf5b15c07e61b2607b4e9321898`.
-Download artifacts from the linked Actions run. The ZIP is a persistent kernel
-installer, not a one-boot module; keep the stock boot/recovery route available.
-A successful compile/package is not a device boot or camera validation. The
-request-38/flush-39 error may remain expected cancellation, and EEPROM timeout
-and provider crash are unchanged and unresolved.
+before this full log correlation. It did not alter the required rejection of
+already-flushed requests and is not shown by the logs to repair any reported
+failure. It has been withdrawn from the candidate source; do not use that
+artifact as a camera fix. No kernel/HAL patch or flash package is currently
+supported by the supplied evidence. Keep the error messages intact and do not
+invent EEPROM calibration data.

@@ -27,9 +27,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Check CRM input-queue lock contract
-        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s test/camera -p 'test_crm_queue_lock.py' -v
-
       - name: Install kernel build dependencies
         run: |
           sudo apt-get update
