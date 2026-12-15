@@ -46,6 +46,7 @@ jobs:
           print('::warning::High-resolution string clues: ' + ' | '.join(sorted(matches)[:45])[:5500])
           PY
       - name: Locate Ultra Pixel session-selection methods
+        if: ${{ false }}
         run: |
           set -euo pipefail
           python3 -m pip install --disable-pip-version-check 'androguard==4.1.3' >/dev/null
@@ -129,10 +130,11 @@ jobs:
           from androguard.core.dex import DEX
           logger.remove()
           targets = {
-              'Lcom/android/camera2/MiCamera2;': {'startPreviewSession', 'startPreviewSessionImpl'},
+              'Lcom/android/camera2/MiCamera2;': {'startPreviewSessionImpl'},
               'Lcom/android/camera2/MiCameraSurfaceManager;': {'preparePhotoImageReader', 'prepareRemoteImageReader'},
               'Lcom/android/camera2/MiCamera2ShotStill;': {'generateRequestBuilder'},
               'Lcom/android/camera2/MiCamera2Shot;': {'isInQcfaMode'},
+              'Lcom/android/camera/features/mode/pixel/PixelModule;': {'updatePictureSize', 'updateOutputSize', 'getPictureSize'},
           }
           with zipfile.ZipFile('system/app/SuryaMiuiCamera/SuryaMiuiCamera.apk') as archive:
               for name in archive.namelist():
@@ -151,6 +153,6 @@ jobs:
                               if name.startswith(('invoke-', 'const', 'if-', 'goto', 'return', 'iget', 'sget', 'move')):
                                   rows.append(f'{offset:x} {name} {value}')
 
-                          for i in range(0, len(rows), 70):
-                              print('::warning::TRACE ' + cls.get_name() + '->' + method.get_name() + ' part ' + str(i // 70) + ': ' + ' | '.join(rows[i:i + 70])[:24000])
+                          for i in range(0, len(rows), 45):
+                              print('::warning::TRACE ' + cls.get_name() + '->' + method.get_name() + ' part ' + str(i // 45) + ': ' + ' | '.join(rows[i:i + 45])[:24000])
           PY
