@@ -58,7 +58,11 @@ jobs:
           exec 2>"$RUNNER_TEMP/elf.err"
           python3 test/camera/prepare.py reports/manifest.xml
           python3 test/camera/elf_check.py --report reports/stock.json
-          python3 -B -m unittest discover -s test/camera -v
+          if ! python3 -B -m unittest discover -s test/camera -v > "$RUNNER_TEMP/host-tests.log" 2>&1; then
+            grep -A24 -B2 -E '^(ERROR|FAIL):|^Traceback|^FAILED' "$RUNNER_TEMP/host-tests.log" | sed 's|^|::error::|' || true
+            tail -30 "$RUNNER_TEMP/host-tests.log" >&2
+            exit 1
+          fi
       - name: Initialize standalone pinned source manifest
         run: |
           set -euo pipefail
