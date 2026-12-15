@@ -135,3 +135,12 @@ It disables itself before mounting. Host tests simulate error paths and use a
 real disposable Linux mount namespace; they do not verify Android policy,
 init timing, device boot, automatic recovery, HAL stability, or 64 MP capture.
 The v2 mount and the unchanged JPEG candidate have not yet been run on device.
+
+Packaging run `49480358343` created v2 test artifact `16850268163` using the
+same already-built JPEG candidate, not a second cameraserver compile. The
+inner module ZIP SHA-256 is
+`a37ddd9188ff70ef5a66e070cc775a18ef5a13d4111e15ed4a9a25c3e88900e7`.
+Host and archive checks passed; the v2 hook, actual SELinux transition, stock
+camera functionality during that boot, and full-size JPEG capture remain
+untested on the user's device. It may skip itself or temporarily disable camera
+functionality; rollback and boot recovery are not guaranteed by host tests.
