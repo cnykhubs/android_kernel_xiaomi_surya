@@ -176,3 +176,18 @@ A full-size allocation may still fail and the HAL's invalid-resolution message
 is independently unresolved. Host predicate tests and static ELF checks cannot
 validate actual capture or overall camera function. Reboot to stock before
 installing a new trial and after testing.
+
+### V3 device report: one 64 MP JPEG saved
+
+The user reported a successful T2 capture with the v3 one-boot trial and supplied
+its original JPEG. The screenshot reports a 9248x6944 requested and saved image.
+Independent inspection of the supplied file found a JPEG frame of 9248x6944
+(64,218,112 pixels), a valid end marker, and EXIF pixel dimensions matching the
+frame; ImageMagick `identify -regard-warnings` read it successfully. This is
+one observed successful file, not a proof of reliability, true full-resolution
+sensor readout rather than scaling, or operation of other camera features.
+The original image, metadata and device logs are private and are not committed.
+No contemporaneous v3 log or independent process hash was supplied yet. Before
+any production change, verify repeated captures and compare the full-resolution
+file with a 16 MP image of the same detailed, stationary scene, then verify
+normal camera features. The trial remains one-boot and T2-only.
