@@ -214,6 +214,9 @@ jobs:
 
   package:
     if: ${{ github.event_name == 'workflow_dispatch' }}
+    permissions:
+      actions: read
+      contents: write # Draft releases require repository write access.
     runs-on: ubuntu-22.04
     timeout-minutes: 12
     steps:
