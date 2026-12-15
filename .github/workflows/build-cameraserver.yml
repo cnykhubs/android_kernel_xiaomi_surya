@@ -138,7 +138,7 @@ jobs:
           fi
           echo "::notice::$(free -m | tail -2 | xargs)"
           echo 'JOBS=3' >> "$GITHUB_ENV"
-      - name: Build baseline and patched ARM64 cameraserver and compare imports
+      - name: Build patched ARM64 cameraserver and compare with stock
         run: |
           set -euo pipefail
           if [[ "${{ steps.capacity.outputs.minimal }}" == true ]]; then
@@ -178,7 +178,8 @@ jobs:
           else
             test/camera/build-platform.sh "$RUNNER_TEMP/android" "$RUNNER_TEMP/comparison" 2>&1 | tee "$RUNNER_TEMP/soong.log"
           fi
-      - name: Package one-boot trial only after comparing both executables
+      - name: Package one-boot trial only after stock comparison
+        if: ${{ false }} # Do not release a module until HAL/device risks are reviewed.
         run: python3 test/camera/package.py "$RUNNER_TEMP/comparison"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -188,6 +189,8 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: success()
         with:
-          name: Surya-CameraService-extract-first
-          path: ${{ runner.temp }}/comparison/Surya-CameraService-OneBoot.zip
+          name: UNVERIFIED-CameraService-build-only-DO-NOT-FLASH
+          path: |
+            ${{ runner.temp }}/comparison/patched
+            ${{ runner.temp }}/comparison/comparison.json
           if-no-files-found: error

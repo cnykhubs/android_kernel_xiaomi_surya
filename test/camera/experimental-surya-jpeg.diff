@@ -1,0 +1,62 @@
+diff --git a/services/camera/libcameraservice/api2/CameraDeviceClient.cpp b/services/camera/libcameraservice/api2/CameraDeviceClient.cpp
+index a2ca3be..cff861e 100644
+--- a/services/camera/libcameraservice/api2/CameraDeviceClient.cpp
++++ b/services/camera/libcameraservice/api2/CameraDeviceClient.cpp
+@@ -1038,7 +1038,12 @@ binder::Status CameraDeviceClient::createStream(
+                 , mCameraIdStr,
+                 mDevice->infoPhysical(physicalCameraId), sensorPixelModesUsed, dynamicRangeProfile,
+                 streamUseCase, timestampBase, mirrorMode, colorSpace, /*respectSurfaceSize*/false,
+-                mPrivilegedClient);
++                mPrivilegedClient,
++                /*suryaTestJpeg*/ !mPrivilegedClient && mCameraIdStr == "0" &&
++                        physicalCameraId.empty() && getPackageName() == "id.surya.aperture.test2" &&
++                        android::base::GetProperty("ro.product.device", "") == "surya" &&
++                        android::base::GetProperty("ro.vendor.build.version.incremental", "") ==
++                                "df90a68016");
+ 
+         if (!res.isOk())
+             return res;
+diff --git a/services/camera/libcameraservice/utils/SessionConfigurationUtils.cpp b/services/camera/libcameraservice/utils/SessionConfigurationUtils.cpp
+index 9be5e2d..b0cb3a7 100644
+--- a/services/camera/libcameraservice/utils/SessionConfigurationUtils.cpp
++++ b/services/camera/libcameraservice/utils/SessionConfigurationUtils.cpp
+@@ -483,7 +483,7 @@ binder::Status createSurfaceFromGbp(
+         const std::string &logicalCameraId, const CameraMetadata &physicalCameraMetadata,
+         const std::vector<int32_t> &sensorPixelModesUsed, int64_t dynamicRangeProfile,
+         int64_t streamUseCase, int timestampBase, int mirrorMode,
+-        int32_t colorSpace, bool respectSurfaceSize, bool isPriviledgedClient) {
++        int32_t colorSpace, bool respectSurfaceSize, bool isPriviledgedClient, bool suryaTestJpeg) {
+     // bufferProducer must be non-null
+     if (gbp == nullptr) {
+         std::string msg = fmt::sprintf("Camera %s: Surface is NULL", logicalCameraId.c_str());
+@@ -583,7 +583,15 @@ binder::Status createSurfaceFromGbp(
+     // Round dimensions to the nearest dimensions available for this format.
+     // Only do the rounding if the client doesn't ask to respect the surface
+     // size.
+-    if (flexibleConsumer && isPublicFormat(format) && !respectSurfaceSize &&
++    // Narrow experiment: preserve only the exact vendor-advertised full-size
++    // JPEG output for the isolated Surya test app. This does not grant camera
++    // privileges or change RAW, other resolutions, or other clients.
++    const bool suryaFullJpeg = suryaTestJpeg && format == HAL_PIXEL_FORMAT_BLOB &&
++            dataSpace == HAL_DATASPACE_V0_JFIF && width == 9248 && height == 6944;
++    if (suryaFullJpeg) {
++        ALOGI("Surya test: passing full-size JPEG surface without rounding");
++    }
++    if (flexibleConsumer && isPublicFormat(format) && !respectSurfaceSize && !suryaFullJpeg &&
+             !SessionConfigurationUtils::roundBufferDimensionNearest(width, height,
+             format, dataSpace, physicalCameraMetadata, foundInMaxRes, /*out*/&width,
+             /*out*/&height, isPriviledgedClient)) {
+diff --git a/services/camera/libcameraservice/utils/SessionConfigurationUtils.h b/services/camera/libcameraservice/utils/SessionConfigurationUtils.h
+index f5bc445..5910ddd 100644
+--- a/services/camera/libcameraservice/utils/SessionConfigurationUtils.h
++++ b/services/camera/libcameraservice/utils/SessionConfigurationUtils.h
+@@ -112,7 +112,8 @@ binder::Status createSurfaceFromGbp(
+         const std::string &logicalCameraId, const CameraMetadata &physicalCameraMetadata,
+         const std::vector<int32_t> &sensorPixelModesUsed,  int64_t dynamicRangeProfile,
+         int64_t streamUseCase, int timestampBase, int mirrorMode,
+-        int32_t colorSpace, bool respectSurfaceSize, bool isPriviledgedClient=false);
++        int32_t colorSpace, bool respectSurfaceSize, bool isPriviledgedClient=false,
++        bool suryaTestJpeg=false);
+ 
+ //check if format is 10-bit output compatible
+ bool is10bitCompatibleFormat(int32_t format, android_dataspace_t dataSpace);

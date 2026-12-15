@@ -38,6 +38,23 @@ class PlatformChecks(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 elf_check.compare(ref, {**ref, **change})
 
+    def test_patched_stock_comparison_without_baseline(self):
+        stock = dict(needed=['liba.so'], imports=['FUNC GLOBAL f@V1'], sha256='stock')
+        candidate = dict(stock, sha256='candidate')
+        marker = (b'Rejecting unstable surya QCFA'
+                  b'Surya test: passing full-size JPEG surface without rounding')
+        elf_check.validate_patched(stock, candidate, marker)
+        with self.assertRaisesRegex(ValueError, 'matches stock'):
+            elf_check.validate_patched(stock, stock, marker)
+        with self.assertRaisesRegex(ValueError, 'marker missing'):
+            elf_check.validate_patched(stock, candidate, b'no guard')
+        with self.assertRaisesRegex(ValueError, 'new imports'):
+            elf_check.validate_patched(stock, dict(candidate, imports=['FUNC GLOBAL other@V1']), marker)
+        with self.assertRaisesRegex(ValueError, 'load order differ'):
+            elf_check.validate_patched(stock, dict(candidate, needed=['other.so']), marker)
+        with self.assertRaisesRegex(ValueError, 'did not change'):
+            elf_check.validate_patched(stock, candidate, marker, candidate)
+
     def test_missing_tree(self):
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp) / 'results'

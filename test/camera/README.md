@@ -4,13 +4,14 @@ This is a development kit, **not** a flashable module or a resolution unlock. It
 applies to `frameworks/av` at the revision in `../build-manifest.xml`. It does
 not patch the uploaded executable, change the kernel, or add camera privileges.
 
-For nonprivileged `id.surya.aperture` and its dotted test package variants on
-`surya`, reject a JFIF/BLOB createStream request if the original size equals
-`ANDROID_SENSOR_INFO_PIXEL_ARRAY_SIZE` and CameraService substituted another
-size. Keep the standard rounding cap, exact matches, session/permission checks,
-and buffer limits. Only the normal createStream path opts in. A vendor-only
-size is not a standard Camera2 stream. T3 only probes these sizes and won't
-exercise this guard; T2 requests the actual stream and can fall back on failure.
+The experimental build now applies `experimental-surya-jpeg.diff`: only the
+isolated `id.surya.aperture.test2` package, camera 0, the pinned Surya vendor
+revision, and a 9248 x 6944 JPEG surface bypass dimension rounding. It does
+not modify other clients or RAW, enable a vendor operation mode, or establish
+that CHI will accept the stream. The earlier strict JPEG rejection remains a
+host regression test but is not part of the experimental build. Buffer sizing,
+provider crash risk, and actual capture remain unverified. **Do not flash this
+experiment or call it a 64 MP fix based on host or build results.**
 
 ## RAW session guard
 
@@ -79,20 +80,22 @@ test/camera/build-platform.sh /path/to/android /path/to/new-results
 ```
 
 The script uses `lineage_surya-bp1a-user` to match the reported device build,
-checks critical revisions and builds `m cameraserver` twice. It reverses the
-source patches on exit. Use disposable build outputs: Soong intermediates and
-`system/bin/cameraserver` in the product output can still be patched. Never
-flash these outputs. The second build requires a baseline ELF matching stock
-architecture, interpreter, Android API, direct dependencies in load order, and
-no new imported symbols. The patched ELF must also differ from the baseline
-and contain the RAW guard diagnostic. Static checks cannot prove runtime ABI
+checks critical revisions and builds patched `m cameraserver` once. It applies
+the patches before platform setup and reverses them on exit. Use disposable
+build outputs: Soong intermediates and `system/bin/cameraserver` in the product
+output can still be patched. Never flash these outputs. The patched ELF is
+compared directly with the pinned stock phone ELF: architecture, interpreter,
+Android API, direct dependencies in load order, and no new imported symbols.
+It must differ from stock and contain the RAW guard diagnostic. There is no
+separately built baseline: differences caused by the patch cannot be isolated
+from build configuration differences. Static checks cannot prove runtime ABI
 compatibility, proprietary pipeline support, or that a capture will succeed.
 
 ## One-boot packaging
 
-Only after **both** platform builds and ELF checks pass, `package.py` reads
-`baseline` and `patched` from the same result directory, rechecks the pair,
-and creates `Surya-CameraService-OneBoot.zip`. The Actions artifact is a
+Only after the patched platform build and stock ELF checks pass, `package.py`
+reads `patched` from the result directory, rechecks it against the pinned stock
+binary, and creates `Surya-CameraService-OneBoot.zip`. The Actions artifact is a
 wrapper, **not** the module. Never install source files, a development
 archive, an old QCFA probe, or a raw `cameraserver` binary.
 

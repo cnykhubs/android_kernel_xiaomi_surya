@@ -23,8 +23,14 @@ PY
 av="$root/frameworks/av"
 test -z "$(git -C "$av" status --porcelain)" || { echo 'Dirty frameworks/av'; exit 1; }
 python3 "$probe/verify.py" "$av"
-patches=("$probe/strict-jpeg.diff" "$probe/guard-raw.diff")
+SURYA_AV_SOURCE="$av" python3 -m unittest discover -s "$probe" -p 'test_experimental_jpeg.py' -v
+patches=("$probe/experimental-surya-jpeg.diff" "$probe/guard-raw.diff")
 git -C "$av" apply --check "${patches[@]}"
+restore() {
+    git -C "$av" apply --reverse "${patches[@]}" || { echo 'Patch revert failed; discard this tree'; exit 1; }
+}
+git -C "$av" apply "${patches[@]}"
+trap restore EXIT
 # Android shell setup is not compatible with nounset.
 source build/envsetup.sh
 lunch lineage_surya-bp1a-user
@@ -32,18 +38,8 @@ test "$(get_build_var TARGET_DEVICE)" = surya
 test "$(get_build_var TARGET_ARCH)" = arm64
 test "$(get_build_var TARGET_BUILD_VARIANT)" = user
 binary="${ANDROID_PRODUCT_OUT:?}/system/bin/cameraserver"
-echo 'Building unmodified cameraserver'
-m -j"${JOBS:-4}" cameraserver
-cp "$binary" "$results/baseline"
-python3 "$probe/elf_check.py" --baseline "$results/baseline" --report "$results/baseline.json"
-restore() {
-    git -C "$av" apply --reverse "${patches[@]}" || { echo 'Patch revert failed; discard this tree'; exit 1; }
-}
-git -C "$av" apply "${patches[@]}"
-trap restore EXIT
-echo 'Building patched cameraserver'
+echo 'Building patched cameraserver only'
 m -j"${JOBS:-4}" cameraserver
 cp "$binary" "$results/patched"
-python3 "$probe/elf_check.py" --baseline "$results/baseline" --patched "$results/patched" \
-    --report "$results/comparison.json"
+python3 "$probe/elf_check.py" --patched "$results/patched" --report "$results/comparison.json"
 echo 'Static checks passed. This is NOT an installation or a runtime ABI test.'

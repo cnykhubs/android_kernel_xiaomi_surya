@@ -1,6 +1,19 @@
 # CameraService build audit
 
-Status: **no baseline ELF, patched ELF, or validated flashable module has been produced.** Do not use the earlier QCFA probe for RAW capture.
+Historical audit: after this audit, the user requested a single patched build.
+The pipeline compares the candidate directly with stock; the baseline-specific
+recommendation below describes the earlier, more conservative plan.
+
+Status: **no validated flashable module or working 64 MP fix has been produced.** Run `49433443736` reached an ELF check after compilation but failed on an additional dynamic import; its log annotations do not establish whether that ELF was baseline or patched. Do not use the earlier QCFA probe for RAW capture.
+
+## 64 MP investigation on the existing LineageOS device
+
+- The camera-0 static dump advertises 9248 x 6944 JPEG (format 33) and YUV (format 35) in the Qualcomm QCFA and Xiaomi vendor stream tables, while the standard stream configuration table starts at 4624 x 3472. The Xiaomi table also lists full-size RAW formats. These are metadata claims, not evidence that any particular stream combination can be configured or captured successfully.
+- The failing RAW trial reached CHI with operation mode `0x0`, then `CreateUsecaseObject` failed and the provider crashed during cleanup. The cause of the configuration failure is not established. Do not retry the unsafe combination or assume that merely advertising the vendor sizes to Camera2 fixes capture.
+- Static inspection of the supplied Mi Camera APK found that its Pixel module disables parallel sessions when Ultra Pixel RAW is enabled, and selects rear nonparallel mode `0x80f3`; its parallel HD path uses `0x9004`. In the same APK, `MiCamera2Shot.isInQcfaMode` includes `0x80f3` among several modes, subject to QCFA capability. Its `startPreviewSessionImpl` conditionally adds a photo ImageReader to the session; the ImageReader uses configured photo dimensions and format. The APK's `MiCamera2ShotStill.generateRequestBuilder` conditionally adds the photo reader surface; when the preview is requested, the QCFA-mode branch skips adding the preview target except for the identified front-bokeh camera. The session can still configure a preview surface: configured outputs and the targets in an individual capture request are different. These facts alone do not identify which dimensions, format, other surfaces or request tags are used for a specific capture, or prove operation on this LineageOS device. Do not substitute either constant without tracing and testing the complete path.
+- In a public Qualcomm reference tree (not verified as the source of the installed blob), `chi-cdk/core/chiusecase/chxusecaseutils.cpp` at `comprehensive9/vendor_qcom_proprietary` commit `36fc163a534963a5b3af52186af5efcc63401ad2` selects a Quad CFA usecase for certain two-stream configurations with a full-size JPEG/YUV/HEIF snapshot; that selector does not classify RAW as the snapshot in the Quad CFA matching branch. The Surya CHI blob contains `QuadCFAMatchingUsecase` and `Quad CFA usecase selected` strings, but string matches do not prove identical code or behavior. This helps explain why the failed RAW trial is not a valid test of a JPEG/YUV remosaic path; it does not establish a safe configuration, operation mode, or working capture.
+- The device property dump lists `com.android.camera` in `persist.vendor.camera.privapp.list`, and the supplied Mi Camera APK uses that package name. In the pinned CameraService source, this list controls `mPrivilegedClient`; for a privileged client, the stream-dimension rounding function bypasses rounding for BLOB and YUV. This is a static match, not proof that the APK installs, has the necessary permissions, or produces 64 MP. The captured logs also report the package missing at an earlier time; that does not establish its present installation state. Do not add arbitrary apps to the property as a workaround: it changes more than the desired 64 MP path.
+- The previous baseline-and-patch workflow run `49433443736` failed closed because an ELF had a new `android::base::StartsWith` import relative to the pinned stock executable. This is a compatibility warning, not proof of an actual runtime failure or a reason to waive the check. The requested future single-patch build remains a separate guard experiment, not a 64 MP fix.
 
 ## Observations
 
@@ -23,3 +36,21 @@ Status: **no baseline ELF, patched ELF, or validated flashable module has been p
 1. Do not rerun the same small-runner graph unchanged. Either use a runner with materially more RAM and sufficient disk, or reduce Soong's scanned graph in controlled, pinned increments.
 2. Any graph reduction must retain required build plugins, product configuration and dependency checks. Record which paths were excluded; do not silently stub missing inputs or weaken ELF/packaging validation. Failure to resolve graph dependencies means stop, not ship.
 3. Confirm a clean baseline executable, then build and compare the patch. Verify marker, dependency order and imports, package integrity, and exact artifact before calling anything flashable. Static success still requires a separate risk assessment and controlled device validation.
+
+## Targeted Aperture JPEG work in progress
+
+`experimental-surya-jpeg.diff` is an **unbuilt, non-flashable experiment** for
+`id.surya.aperture.test2` only. It preserves a 9248 x 6944 BLOB/JFIF surface
+for camera 0 on the identified Surya vendor revision instead of rounding that
+one request. It does not change RAW, select a vendor operation mode, give the
+client privileged status, or guarantee HAL acceptance. The exact dimensions
+come from the supplied camera-0 vendor metadata; the code currently gates on
+the vendor revision, not a runtime check of that metadata. A fake package with
+the same name cannot coexist with the test APK, but package-name gating is not
+an APK signature check. The JPEG buffer is still subject to the nonprivileged
+CameraService maximum-buffer clamp. Do not build/package for a device until
+these limitations and provider-crash risks are addressed.
+
+Host-only predicate checks: `SURYA_AV_SOURCE=/path/to/pinned/frameworks/av
+python3 -m unittest discover -s test/camera -p test_experimental_jpeg.py -v`.
+A passing host test is neither an Android build nor a camera capture test.

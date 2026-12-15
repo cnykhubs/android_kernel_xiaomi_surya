@@ -3,4 +3,4 @@ name=Surya CameraService - One Boot Compatibility Test
 version=1.0-test
 versionCode=1
 author=Surya Camera Project
-description=CameraService guard experiment, only for the pinned surya nightly. Not a resolution unlock. Reboot a second time to return to stock. Do not enable QCFA.
+description=Experimental Aperture test2 JPEG path and RAW guard, pinned surya nightly only. 64 MP capture not verified. Reboot again to restore stock. Do not enable QCFA.

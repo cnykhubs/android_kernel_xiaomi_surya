@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package only after comparing the unmodified and patched platform outputs."""
+"""Package only after comparing the patched output with the pinned stock ELF."""
 import hashlib
 import subprocess
 import sys
@@ -13,8 +13,8 @@ HERE = Path(__file__).resolve().parent
 
 def package(results):
     patched = results / 'patched'
-    subprocess.run([sys.executable, HERE / 'elf_check.py', '--baseline', results / 'baseline',
-                    '--patched', patched, '--report', results / 'comparison.json'], check=True)
+    subprocess.run([sys.executable, HERE / 'elf_check.py', '--patched', patched,
+                    '--report', results / 'comparison.json'], check=True)
     payload = patched.read_bytes()
     digest = hashlib.sha256(payload).hexdigest()
     if digest == STOCK_SHA:

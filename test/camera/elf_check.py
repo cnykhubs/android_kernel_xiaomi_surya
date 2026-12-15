@@ -47,6 +47,20 @@ def compare(stock, candidate):
         raise ValueError(f'{len(added)} new imports; review required: {sorted(added)[:5]}')
 
 
+def validate_patched(stock, candidate, binary, baseline=None):
+    compare(stock, candidate)
+    if candidate['sha256'] == stock['sha256']:
+        raise ValueError('Patched binary matches stock')
+    if baseline is not None:
+        compare(baseline, candidate)
+        if baseline['sha256'] == candidate['sha256']:
+            raise ValueError('Patch did not change the binary')
+    if b'Rejecting unstable surya QCFA' not in binary:
+        raise ValueError('RAW guard marker missing from patched executable')
+    if b'Surya test: passing full-size JPEG surface without rounding' not in binary:
+        raise ValueError('Experimental JPEG marker missing from patched executable')
+
+
 def reference():
     with tempfile.TemporaryDirectory() as temp, zipfile.ZipFile(STOCK) as archive:
         path = Path(temp) / 'cameraserver'
@@ -67,8 +81,6 @@ if __name__ == '__main__':
     parser.add_argument('--patched', type=Path)
     parser.add_argument('--report', type=Path, required=True)
     args = parser.parse_args()
-    if args.patched and not args.baseline:
-        parser.error('A patched ELF requires the corresponding baseline')
     stock = reference()
     records = {'stock': stock}
     for key, path in [('baseline', args.baseline), ('patched', args.patched)]:
@@ -76,11 +88,7 @@ if __name__ == '__main__':
             records[key] = inspect(path)
             compare(stock, records[key])
     if args.patched:
-        compare(records['baseline'], records['patched'])
-        if records['baseline']['sha256'] == records['patched']['sha256']:
-            raise ValueError('Patch did not change the binary')
-        if b'Rejecting unstable surya QCFA' not in args.patched.read_bytes():
-            raise ValueError('RAW guard marker missing from patched executable')
+        validate_patched(stock, records['patched'], args.patched.read_bytes(), records.get('baseline'))
     for key, record in records.items():
         print(f"{key}: {len(record['needed'])} direct libraries, {len(record['imports'])} imports")
     args.report.write_text(json.dumps(records, indent=2) + '\n')
