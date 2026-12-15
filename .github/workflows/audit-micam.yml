@@ -54,6 +54,7 @@ jobs:
           logger.remove()
           apk = 'system/app/SuryaMiuiCamera/SuryaMiuiCamera.apk'
           found = []
+          callers = []
           with zipfile.ZipFile(apk) as archive:
               for name in archive.namelist():
                   if not re.fullmatch(r'classes\d*\.dex', name):
@@ -65,6 +66,16 @@ jobs:
                           if not code:
                               continue
                           method_name = method.get_name()
+                          class_name = re.sub(r'[^A-Za-z0-9_/$;.-]', '', cls.get_name())
+                          if any('getParallelOpMode' in ins.get_output() for ins in code.get_bc().get_instructions()
+                                 if ins.get_name().startswith('invoke-')):
+                              calls = []
+                              for ins in code.get_bc().get_instructions():
+                                  if ins.get_name().startswith('invoke-'):
+                                      output = ins.get_output()
+                                      if re.search(r'OpMode|Session|Capture|Surface|Stream|Config', output, re.I):
+                                          calls.append(re.sub(r'[^A-Za-z0-9_/$;:., ()+<>-]', '', output)[:130])
+                              callers.append(class_name + '->' + method_name + ': ' + ','.join(calls[:14]))
                           instructions = code.get_bc().get_instructions()
                           # Release builds can obfuscate method names. Match the
                           # actual diagnostic strings, not just the method name.
@@ -87,4 +98,5 @@ jobs:
                                       sequence.append(re.sub(r'[^A-Za-z0-9_/$;:., ()+<>-]', '', text)[:180])
                               print('::warning::Pixel selector static branch summary: ' + ' | '.join(sequence)[:6500])
           print('::warning::Session-selection candidates (static only): ' + (' | '.join(found[:15])[:6000] or 'none found'))
+          print('::warning::Parallel-mode callers (static only): ' + (' | '.join(callers[:12])[:6500] or 'none found'))
           PY
