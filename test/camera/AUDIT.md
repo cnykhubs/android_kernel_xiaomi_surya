@@ -191,3 +191,21 @@ No contemporaneous v3 log or independent process hash was supplied yet. Before
 any production change, verify repeated captures and compare the full-resolution
 file with a 16 MP image of the same detailed, stationary scene, then verify
 normal camera features. The trial remains one-boot and T2-only.
+
+### V3 provider crash and video-quality report
+
+The user reported crashes and poor video quality while the v3 trial was active.
+The submitted device log shows cameraserver running with candidate SHA-256
+8e11db8a1b7d3d33fad4080cd952684101df0a219eeea9edb3e5ea7fe8fd697e.
+At 16:04:11 the framework event list shows a connection to camera 0 while
+camera 21 was still listed as connected; the disconnect event for camera 21
+appears after the failure. The kernel reported IFE/CSID resource acquisition
+failure (rc=-22), followed by SIGABRT in the vendor provider; the native stack
+includes camera.qcom.so CSLAcquireHardwareHW and IFENode::AcquireResources.
+The provider subsequently restarted. The overlapping connection is an observed
+clue, not proof of cause, and the log alone cannot attribute the crash to the
+v3 JPEG change versus session-lifecycle, vendor behavior, or another factor.
+The visible log contains no identifiable video encoder configuration from the
+reported recording, and the original video was not supplied; resolution, FPS,
+bitrate, and the cause of the reported quality are not established. No raw
+log, personal media, or unverified fix is included.
