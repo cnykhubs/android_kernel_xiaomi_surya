@@ -26,12 +26,22 @@ python3 "$probe/verify.py" "$av"
 SURYA_AV_SOURCE="$av" python3 -m unittest discover -s "$probe" -p 'test_experimental_jpeg.py' -v
 SURYA_AV_SOURCE="$av" python3 -m unittest discover -s "$probe" -p 'test_jpeg_buffer.py' -v
 patches=("$probe/experimental-surya-jpeg.diff" "$probe/experimental-surya-selfie-jpeg.diff" "$probe/experimental-jpeg-buffer.diff" "$probe/guard-raw.diff")
-git -C "$av" apply --check "${patches[@]}"
+applied=()
 restore() {
-    git -C "$av" apply --reverse "${patches[@]}" || { echo 'Patch revert failed; discard this tree'; exit 1; }
+    local i
+    for ((i=${#applied[@]}-1; i>=0; i--)); do
+        git -C "$av" apply --reverse "${applied[i]}" || {
+            echo 'Patch revert failed; discard this tree' >&2
+            return 1
+        }
+    done
 }
-git -C "$av" apply "${patches[@]}"
 trap restore EXIT
+for patch in "${patches[@]}"; do
+    git -C "$av" apply --check "$patch"
+    git -C "$av" apply "$patch"
+    applied+=("$patch")
+done
 # Android shell setup is not compatible with nounset.
 source build/envsetup.sh
 lunch lineage_surya-bp1a-user
