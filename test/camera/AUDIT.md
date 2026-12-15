@@ -209,3 +209,21 @@ The visible log contains no identifiable video encoder configuration from the
 reported recording, and the original video was not supplied; resolution, FPS,
 bitrate, and the cause of the reported quality are not established. No raw
 log, personal media, or unverified fix is included.
+
+### T2 source findings after v3 crash report
+
+On the pinned T2 Aperture source, CameraActivity's test-mode launcher starts
+SuryaProActivity without explicitly waiting for the CameraX camera's closed
+state. SuryaProActivity separately closes Camera2 devices on pause, selection,
+and reset, then uses a fixed 350 ms delay to reopen, rather than waiting for
+CameraDevice.StateCallback.onClosed. The framework event timeline observed above
+is consistent with a possible handoff race, but it does not prove this source
+path caused the vendor crash. A safe follow-up must synchronize actual release
+and timeout/fail closed, including lifecycle and stale callbacks; merely adding
+a longer delay does not prove resource release.
+
+The pinned Aperture source defaults its video quality preference to FHD and
+passes the selected quality to CameraX QualitySelector, falling back to a
+supported quality if needed. These are source defaults, not evidence of the
+actual recorded resolution, bitrate, encoder, focus, or exposure. No video
+quality fix is established by the 64 MP JPEG change.
