@@ -254,12 +254,19 @@ camera-server failure.
 The host JVM regression test checks stale closed-device re-addition, stale
 open handles, duplicate idle waiters, and 40 distinct device identities. Local
 ECJ compilation/execution and compilation of the changed Android activity
-against an Android API jar passed. These are source/host checks; they do not
-run Android callbacks or exercise the device's vendor camera stack. CI's
-`build_handoff_trial` job is the authoritative `javac`/APK build and artifact
-check. Its latest artifact and run status must be recorded below after the
-workflow completes. The earlier artifact `16862955930` was versionCode 3 and
-is superseded; do not use it as the handoff deliverable.
+against an Android API jar passed. The seven mount-safety/one-boot Python tests
+also passed locally. These are source/host checks; they do not run Android
+callbacks or exercise the device's vendor camera stack. CI run
+[49547144469](https://github.com/cnykhubs/android_kernel_xiaomi_surya/actions/runs/49547144469)
+completed successfully on commit `78dfa913a83616d04f6f7f436aaccaa605e54769`;
+`build_handoff_trial` passed host `javac`/execution, APK build/signature and
+versionCode 4 checks, verified the pinned v3 ZIP checksum, and uploaded
+artifact `16881679669`, `Aperture-Surya-T2-Handoff-EXPERIMENTAL`. The artifact
+contains the APK, T2 patch, handoff diff, v3 one-boot ZIP, and `SHA256SUMS`.
+The handoff diff SHA-256 is
+`d09cf70392cf4c4fedd4a24ce1c4204928904cfcc6e48964cac3e83db9acbc33`.
+The earlier artifact `16862955930` was versionCode 3 and is superseded; do not
+use it as the handoff deliverable.
 
 The package uses the same test package name but is signed with a newly
 generated per-run key, so it cannot update an installed build in place. The
