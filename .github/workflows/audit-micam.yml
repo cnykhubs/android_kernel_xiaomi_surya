@@ -79,5 +79,12 @@ jobs:
                                   constants.append(re.sub(r'[^A-Za-z0-9_, -]', '', ins.get_output())[:80])
                           class_name = re.sub(r'[^A-Za-z0-9_/$;.-]', '', cls.get_name())
                           found.append(class_name + '->' + method_name + ' constants=' + ','.join(constants[:24]))
+                          if class_name.endswith('/pixel/PixelModuleDevice;') and method_name == 'getParallelOpMode':
+                              sequence = []
+                              for ins in code.get_bc().get_instructions():
+                                  if ins.get_name().startswith(('const', 'if-', 'goto', 'return', 'invoke-')):
+                                      text = ins.get_name() + ' ' + ins.get_output()
+                                      sequence.append(re.sub(r'[^A-Za-z0-9_/$;:., ()+<>-]', '', text)[:180])
+                              print('::warning::Pixel selector static branch summary: ' + ' | '.join(sequence)[:6500])
           print('::warning::Session-selection candidates (static only): ' + (' | '.join(found[:15])[:6000] or 'none found'))
           PY
