@@ -124,6 +124,7 @@ jobs:
       - name: Trace exact session and capture entry points
         run: |
           set -euo pipefail
+          python3 -m pip install --disable-pip-version-check 'androguard==4.1.3' >/dev/null
           python3 - <<'PY'
           import re, zipfile
           from loguru import logger
