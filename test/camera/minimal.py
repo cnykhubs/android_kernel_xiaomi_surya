@@ -10,7 +10,7 @@ device/google/cuttlefish_prebuilts device/google/cuttlefish device/generic/commo
 frameworks/wilhelm frameworks/rs development
 frameworks/av frameworks/native frameworks/base frameworks/hardware frameworks/libs
 frameworks/proto_logging frameworks/minikin frameworks/opt/telephony frameworks/opt/net packages/modules
-test/app_compat/csuite test/suite_harness platform_testing test/vts test/mts
+test/app_compat/csuite test/suite_harness platform_testing test/vts test/vts-testcase/hal test/mts
 tools/tradefederation tools/asuite sdk frameworks/ex packages/services
 packages/providers/MediaProvider packages/services/Car packages/apps/DocumentsUI
 bionic art libcore libnativehelper dalvik lineage-sdk kernel/configs kernel/prebuilts toolchain/pgo-profiles device/common
