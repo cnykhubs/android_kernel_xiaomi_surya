@@ -39,7 +39,7 @@ Status: **no validated flashable module or working 64 MP fix has been produced.*
 
 ## Targeted Aperture JPEG work in progress
 
-`experimental-surya-jpeg.diff` is an **unbuilt, non-flashable experiment** for
+`experimental-surya-jpeg.diff` is a **failed, withdrawn experiment** for
 `id.surya.aperture.test2` only. It preserves a 9248 x 6944 BLOB/JFIF surface
 for camera 0 on the identified Surya vendor revision instead of rounding that
 one request. It does not change RAW, select a vendor operation mode, give the
@@ -48,9 +48,33 @@ come from the supplied camera-0 vendor metadata; the code currently gates on
 the vendor revision, not a runtime check of that metadata. A fake package with
 the same name cannot coexist with the test APK, but package-name gating is not
 an APK signature check. The JPEG buffer is still subject to the nonprivileged
-CameraService maximum-buffer clamp. Do not build/package for a device until
-these limitations and provider-crash risks are addressed.
+CameraService maximum-buffer clamp. Build-only inspection is allowed, but do not package or flash until these
+limitations and provider-crash risks are addressed.
 
 Host-only predicate checks: `SURYA_AV_SOURCE=/path/to/pinned/frameworks/av
 python3 -m unittest discover -s test/camera -p test_experimental_jpeg.py -v`.
 A passing host test is neither an Android build nor a camera capture test.
+
+Build `49463287069` successfully compiled the patched cameraserver once and
+passed the pinned stock import/dependency comparison. Its candidate SHA-256 is
+`d4649d973d1d2acfc2210801f8b40cb8c8126fcdd33f65d6f00abb42b2e653cd`.
+Packaging run `49474430892` rechecked that exact artifact and produced a
+one-boot experimental module plus the previously signed T2 APK. APK SHA-256:
+`4dfe02de2248860fe3a0a5f8b5a502cf3e0a189cac8d00b75e69001cb5eeb35b`.
+The package and host checks are not a boot or runtime test. The vendor JPEG
+configuration may fail or crash the camera provider; boot or rollback behavior
+cannot be guaranteed on a real device. The module is not a validated fix and
+must never be combined with the previous QCFA RAW test.
+
+## Device test: stop and do not retry
+
+The user reported that after the one-boot experiment both the isolated T2
+application and stock `org.lineageos.aperture` exited. The supplied crash
+log reports `CameraUnavailableException` with **Available cameras: 0** for
+both applications. The log does not contain enough evidence to determine why
+the camera service or provider exposed zero devices, nor does it prove the
+experimental binary was mounted. After disabling the trial module and rebooting,
+the user reports that the stock camera is normal again. The timing is concerning
+but not a root-cause analysis. The previously supplied trial is withdrawn; do
+not re-enable, repackage, or retry it, or repeat the unsafe RAW attempt.
+Static ELF checks and host simulations did not establish camera functionality.

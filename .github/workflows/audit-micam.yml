@@ -213,7 +213,7 @@ jobs:
           PY
 
   package:
-    if: ${{ github.event_name == 'workflow_dispatch' }}
+    if: ${{ false }} # Withdrawn after camera enumeration failed on device.
     permissions:
       actions: read
       contents: write # Draft releases require repository write access.
