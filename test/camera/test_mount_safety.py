@@ -32,6 +32,18 @@ class MountSafety(unittest.TestCase):
                                          'sh', str(HELPER), *args])
                 self.assertEqual(result.returncode == 0, expected == 0)
 
+    def test_observed_trial_mount_is_rejected(self):
+        # Device log: the bound executable inherited nosuid from /data.
+        line = ('204 33 259:0 /adb/modules/surya_camera_service_trial/candidate '
+                '/system/bin/cameraserver rw,nosuid,nodev,noatime shared:37 '
+                '- f2fs /dev/block/sda16 rw,seclabel\n')
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'mountinfo'
+            path.write_text(line)
+            result = subprocess.run(['sh', '-c', '. "$1"; safe_mount_flags "$2" "$3"',
+                                     'sh', str(HELPER), str(path), '/system/bin/cameraserver'])
+            self.assertNotEqual(result.returncode, 0)
+
     def test_real_bind_flags_in_disposable_namespace(self):
         if subprocess.run(['sh', '-c', 'command -v unshare >/dev/null && unshare -Urnm true'],
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:

@@ -110,3 +110,13 @@ confirmed that a bind of a `nosuid` tmpfs file retains `nosuid`, while a bind
 from a suid tmpfs in the same namespace did not. This is not an Android device
 or SELinux test, does not establish a safe replacement mount, and is not wired
 into the withdrawn one-boot module. No new module is authorized for flashing.
+
+The user then supplied init's mountinfo: `/data` was `rw,nosuid,nodev` and the
+trial's bound `/system/bin/cameraserver` was also `rw,nosuid,nodev`, with the
+candidate under `/adb/modules/surya_camera_service_trial`. This directly
+explains the `nosuid_transition` denial, rather than merely suggesting it. The
+reported shell and init mount namespaces differed; both user-namespace symlink
+reads returned empty, which does not establish their cause. No change to
+SELinux or `/data` flags is appropriate. A host test now checks this exact
+mountinfo shape. The user was asked to disable the old module and reboot;
+recovery was not yet reported.
