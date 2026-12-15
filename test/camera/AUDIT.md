@@ -72,8 +72,10 @@ The user reported that after the one-boot experiment both the isolated T2
 application and stock `org.lineageos.aperture` exited. The supplied crash
 log reports `CameraUnavailableException` with **Available cameras: 0** for
 both applications. The log does not contain enough evidence to determine why
-the camera service or provider exposed zero devices, nor does it prove the
-experimental binary was mounted. After disabling the trial module and rebooting,
+the camera service or provider exposed zero devices. The user subsequently
+reported the module status: `One-boot overlay mounted. Reboot to restore stock.`
+That confirms the hook reported the experimental binary mounted; it does not
+identify the underlying failure. After disabling the trial module and rebooting,
 the user reports that the stock camera is normal again. The timing is concerning
 but not a root-cause analysis. The previously supplied trial is withdrawn; do
 not re-enable, repackage, or retry it, or repeat the unsafe RAW attempt.
