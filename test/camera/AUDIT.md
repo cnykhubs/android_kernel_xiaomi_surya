@@ -144,3 +144,16 @@ Host and archive checks passed; the v2 hook, actual SELinux transition, stock
 camera functionality during that boot, and full-size JPEG capture remain
 untested on the user's device. It may skip itself or temporarily disable camera
 functionality; rollback and boot recovery are not guaranteed by host tests.
+
+## Device trial v2: JPEG result
+
+The user reported v2 status `One-boot overlay passed mount checks; runtime
+camera operation is not verified.`, and `init.svc.cameraserver=running`.
+The running executable `/proc/1527/exe` had SHA-256
+`d4649d973d1d2acfc2210801f8b40cb8c8126fcdd33f65d6f00abb42b2e653cd`,
+confirming that the intended candidate process started. A subsequent T2
+screenshot displayed `Tidak ada hasil dari HAL • kembali ke JPEG 4624x3472`
+and preview at 4624 x 3472. The test APK's timeout can produce that message;
+this alone does not establish the underlying cause or demonstrate an actual
+64 MP result. Do not assume a HAL defect, repeat the trial, or call this a
+working fix. Request captured contemporaneous logs before reboot if available.
