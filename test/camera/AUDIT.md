@@ -102,3 +102,11 @@ kernel check failed, but it does not by itself identify which of those three
 conditions applied. A safe alternative mount strategy has not been proven; do
 not remove a mount security flag, weaken SELinux, or retry the withdrawn
 module to test one. No 64 MP result was obtained.
+
+A new **host-only** mount predicate (`mount-safety.sh`) and regression test
+(`test_mount_safety.py`) reject missing, stacked, `nosuid`, `noexec`, or
+namespace-mismatched test mounts. An unprivileged Linux mount-namespace test
+confirmed that a bind of a `nosuid` tmpfs file retains `nosuid`, while a bind
+from a suid tmpfs in the same namespace did not. This is not an Android device
+or SELinux test, does not establish a safe replacement mount, and is not wired
+into the withdrawn one-boot module. No new module is authorized for flashing.
