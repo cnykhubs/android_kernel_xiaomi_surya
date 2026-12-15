@@ -54,7 +54,7 @@ jobs:
       - name: Pin platform manifest and check stock cameraserver
         run: |
           set -euo pipefail
-          trap 'tail -4 "$RUNNER_TEMP/elf.err" | sed "s|^|::error::|"' ERR
+          trap 'tail -30 "$RUNNER_TEMP/elf.err" | sed "s|^|::error::|"' ERR
           exec 2>"$RUNNER_TEMP/elf.err"
           python3 test/camera/prepare.py reports/manifest.xml
           python3 test/camera/elf_check.py --report reports/stock.json
