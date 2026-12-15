@@ -1,0 +1,255 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 44d4ca8..72aaf19 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -17,8 +17,8 @@ android {
+         applicationId = "id.surya.aperture.test2"
+         minSdk = 35
+         targetSdk = 35
+-        versionCode = 2
+-        versionName = "1.1-test2"
++        versionCode = 3
++        versionName = "1.2-test2-handoff"
+     }
+ 
+     buildTypes {
+diff --git a/app/src/main/java/org/lineageos/aperture/CameraActivity.kt b/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
+index 3a583a7..bce0006 100644
+--- a/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
++++ b/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
+@@ -81,6 +81,7 @@ import androidx.core.view.isInvisible
+ import androidx.core.view.isVisible
+ import androidx.core.view.updateLayoutParams
+ import androidx.lifecycle.Lifecycle
++import androidx.lifecycle.Observer
+ import androidx.lifecycle.lifecycleScope
+ import androidx.lifecycle.repeatOnLifecycle
+ import androidx.preference.PreferenceManager
+@@ -253,6 +254,9 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+ 
+     // Core camera utils
+     private lateinit var cameraController: LifecycleCameraController
++    private var suryaForeground = false
++    private var cancelSuryaHandoff: (() -> Unit)? = null
++    private var cancelResumeHandoff: (() -> Unit)? = null
+     private lateinit var cameraSoundsUtils: CameraSoundsUtils
+     private val sharedPreferences by lazy {
+         PreferenceManager.getDefaultSharedPreferences(this)
+@@ -716,10 +720,47 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+         settingsButton.setOnClickListener { openSettings() }
+         val suryaPro = findViewById<Button>(R.id.suryaPro)
+         fun launchPro() {
+-            if (this !is SecureCameraActivity && !singleCaptureMode &&
+-                cameraState == CameraState.IDLE && cameraMode == CameraMode.PHOTO) {
+-                startActivity(Intent(this, SuryaProActivity::class.java))
++            if (this is SecureCameraActivity || singleCaptureMode || !suryaForeground ||
++                cameraState != CameraState.IDLE || cameraMode != CameraMode.PHOTO ||
++                cancelSuryaHandoff != null) return
++            // Do not open the independent Camera2 screen until CameraX reports CLOSED.
++            // A timeout aborts the handoff rather than opening both cameras.
++            val state = cameraController.cameraInfo?.cameraState ?: run {
++                Toast.makeText(this, "Kamera belum siap; coba lagi", Toast.LENGTH_SHORT).show()
++                return
++            }
++            var done = false
++            lateinit var observer: Observer<CameraXCameraState>
++            lateinit var deadline: Runnable
++            fun cleanup() {
++                if (done) return
++                done = true
++                handler.removeCallbacks(deadline)
++                state.removeObserver(observer)
++                window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
++                cancelSuryaHandoff = null
++            }
++            deadline = Runnable {
++                cleanup()
++                if (suryaForeground && !isFinishing) {
++                    Toast.makeText(this, "Kamera belum tertutup; coba lagi", Toast.LENGTH_LONG).show()
++                    bindCameraUseCases()
++                }
++            }
++            observer = Observer { cameraXState ->
++                if (!done && cameraXState.type == CameraXCameraState.Type.CLOSED) {
++                    cleanup()
++                    if (suryaForeground && !isFinishing) {
++                        startActivity(Intent(this, SuryaProActivity::class.java))
++                    }
++                }
+             }
++            cancelSuryaHandoff = { cleanup() }
++            window.setFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
++                android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
++            cameraController.unbind()
++            handler.postDelayed(deadline, 8000)
++            state.observe(this, observer)
+         }
+         suryaPro.setOnClickListener { launchPro() }
+         proButton.setOnLongClickListener { launchPro(); true }
+@@ -1221,11 +1262,34 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+         // Start observing battery status
+         registerReceiver(batteryBroadcastReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+ 
+-        // Check again for permissions and re-bind the use cases
+-        permissionsGatedCallback.runAfterPermissionsCheck()
++        // The Camera2 test screen can still be closing when this activity resumes.
++        // Never rebind CameraX until its onClosed callback has actually arrived.
++        suryaForeground = true
++        lateinit var ready: Runnable
++        lateinit var deadline: Runnable
++        ready = Runnable {
++            handler.removeCallbacks(deadline)
++            cancelResumeHandoff = null
++            if (suryaForeground && !isFinishing) permissionsGatedCallback.runAfterPermissionsCheck()
++        }
++        deadline = Runnable {
++            CameraHandoff.cancel(ready)
++            cancelResumeHandoff = null
++            if (suryaForeground) Toast.makeText(this, "Kamera belum tertutup; buka ulang aplikasi", Toast.LENGTH_LONG).show()
++        }
++        cancelResumeHandoff = {
++            CameraHandoff.cancel(ready)
++            handler.removeCallbacks(deadline)
++            cancelResumeHandoff = null
++        }
++        handler.postDelayed(deadline, 8000)
++        CameraHandoff.awaitIdle(ready)
+     }
+ 
+     override fun onPause() {
++        suryaForeground = false
++        cancelSuryaHandoff?.invoke()
++        cancelResumeHandoff?.invoke()
+         // Remove location and location updates
+         locationListener.unregister()
+ 
+@@ -1450,6 +1514,8 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+      * Rebind cameraProvider use cases
+      */
+     private fun bindCameraUseCases() {
++        // Cover observer-triggered rebinds as well as the onResume path.
++        if (!CameraHandoff.isIdle() || cancelSuryaHandoff != null) return
+         // Show blurred preview
+         previewBlurView.freeze()
+         previewBlurView.isVisible = true
+diff --git a/app/src/main/java/org/lineageos/aperture/CameraHandoff.java b/app/src/main/java/org/lineageos/aperture/CameraHandoff.java
+new file mode 100644
+index 0000000..49e54a8
+--- /dev/null
++++ b/app/src/main/java/org/lineageos/aperture/CameraHandoff.java
+@@ -0,0 +1,36 @@
++// SPDX-License-Identifier: Apache-2.0
++package org.lineageos.aperture;
++
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.IdentityHashMap;
++import java.util.List;
++import java.util.Set;
++
++/** Main-thread-only gate. A device is busy until its actual onClosed callback. */
++final class CameraHandoff {
++    private static boolean opening;
++    private static final Set<Object> devices = Collections.newSetFromMap(new IdentityHashMap<>());
++    private static final List<Runnable> waiters = new ArrayList<>();
++    private CameraHandoff() {}
++    static boolean isIdle() { return !opening && devices.isEmpty(); }
++    static void beginOpen() {
++        if (!isIdle()) throw new IllegalStateException("camera handoff busy");
++        opening = true;
++    }
++    // Track before clearing 'opening': nobody can observe a transient idle state.
++    static void opened(Object device) { devices.add(device); opening = false; }
++    static void openFailed() { opening = false; notifyIdle(); }
++    static void closed(Object device) { devices.remove(device); notifyIdle(); }
++    static void awaitIdle(Runnable action) {
++        cancel(action);
++        if (isIdle()) action.run(); else waiters.add(action);
++    }
++    static void cancel(Runnable action) { waiters.remove(action); }
++    private static void notifyIdle() {
++        if (!isIdle()) return;
++        List<Runnable> pending = new ArrayList<>(waiters);
++        waiters.clear();
++        for (Runnable action : pending) action.run();
++    }
++}
+diff --git a/app/src/main/java/org/lineageos/aperture/SuryaProActivity.java b/app/src/main/java/org/lineageos/aperture/SuryaProActivity.java
+index 4d1eae4..23ec778 100644
+--- a/app/src/main/java/org/lineageos/aperture/SuryaProActivity.java
++++ b/app/src/main/java/org/lineageos/aperture/SuryaProActivity.java
+@@ -49,6 +49,19 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
+     private boolean active, ready, raw, experimental, busy;
+     private OrientationEventListener orientation;
+     private final Runnable timeout = () -> failed("Tidak ada hasil dari HAL");
++    private boolean openWanted;
++    private final Runnable tryOpen = () -> {
++        if (!openWanted || !active || !ready) return;
++        openWanted = false;
++        cancelHandoffTimeout();
++        open();
++    };
++    private void cancelHandoffTimeout() { ui.removeCallbacks(handoffTimeout); }
++    private final Runnable handoffTimeout = () -> {
++        openWanted = false;
++        CameraHandoff.cancel(tryOpen);
++        if (active) status.setText("Kamera sebelumnya belum tertutup • ketuk Reset");
++    };
+     private int px(int dp) { return Math.round(dp * getResources().getDisplayMetrics().density); }
+     private LinearLayout row(LinearLayout parent) {
+         HorizontalScrollView strip = new HorizontalScrollView(this);
+@@ -278,6 +291,7 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
+     }
+     private void close() {
+         ++generation;ui.removeCallbacks(timeout);
++        openWanted=false; CameraHandoff.cancel(tryOpen); ui.removeCallbacks(handoffTimeout);
+         if (session!=null) session.close(); session=null;
+         if (device!=null) device.close(); device=null;
+         if (rawImage!=null) rawImage.close();rawImage=null;rawResult=null;
+@@ -292,19 +306,33 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
+         }
+         else {refresh();status.setText(text+" • ketuk Reset");}
+     }
+-    private void reopen(){close();retries=0;refresh();int token=generation;ui.postDelayed(()->{if(token==generation)open();},350);}
++    private void reopen(){
++        close(); retries=0; refresh();
++        if (!active || !ready || chars==null) return;
++        openWanted=true; status.setText("Menunggu kamera sebelumnya…");
++        ui.postDelayed(handoffTimeout,8000);
++        CameraHandoff.awaitIdle(tryOpen);
++    }
+     @SuppressWarnings("MissingPermission")
+     private void open() {
+         if(!active||!ready||device!=null||chars==null)return;
++        if (!CameraHandoff.isIdle()) { reopen(); return; }
+         int token=generation;status.setText("Membuka "+labels.get(id)+"…");
++        CameraHandoff.beginOpen();
+         try {manager.openCamera(id,new CameraDevice.StateCallback(){
+-            public void onDisconnected(CameraDevice c){c.close();if(token==generation)failed("Kamera terputus");}
+-            public void onError(CameraDevice c,int code){c.close();if(token!=generation)return;
++            public void onClosed(CameraDevice c){ CameraHandoff.closed(c); }
++            public void onDisconnected(CameraDevice c){
++                CameraHandoff.opened(c); c.close(); if(token==generation)failed("Kamera terputus");
++            }
++            public void onError(CameraDevice c,int code){
++                CameraHandoff.opened(c); c.close(); if(token!=generation)return;
+                 if((code==ERROR_CAMERA_IN_USE||code==ERROR_MAX_CAMERAS_IN_USE)&&retries++<2){
+-                    close();int next=generation;ui.postDelayed(()->{if(next==generation)open();},500);
++                    close(); openWanted=true; ui.postDelayed(handoffTimeout,8000);
++                    CameraHandoff.awaitIdle(tryOpen);
+                 }else failed("Kamera ditolak: "+code);
+             }
+             public void onOpened(CameraDevice c){
++                CameraHandoff.opened(c);
+                 if(token!=generation){c.close();return;}device=c;
+                 try {
+                     reader=ImageReader.newInstance(output.getWidth(),output.getHeight(),raw?ImageFormat.RAW_SENSOR:ImageFormat.JPEG,2);
+@@ -315,7 +343,7 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
+                     },ui);
+                 }catch(Exception e){failed("Sesi ditolak");}
+             }
+-        },ui);}catch(Exception e){failed("Kamera tidak tersedia");}
++        },ui);}catch(Exception e){ CameraHandoff.openFailed(); failed("Kamera tidak tersedia"); }
+     }
+     private int shotAngle;
+     private void capture(){
