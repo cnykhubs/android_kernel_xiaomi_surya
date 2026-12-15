@@ -1,0 +1,59 @@
+diff --git a/services/camera/libcameraservice/api2/CameraDeviceClient.cpp b/services/camera/libcameraservice/api2/CameraDeviceClient.cpp
+index a2ca3be..3876e66 100644
+--- a/services/camera/libcameraservice/api2/CameraDeviceClient.cpp
++++ b/services/camera/libcameraservice/api2/CameraDeviceClient.cpp
+@@ -206,6 +206,13 @@ status_t CameraDeviceClient::initializeImpl(TProviderPtr providerPtr,
+         return res;
+     }
+     mDevice->setPrivilegedClient(mPrivilegedClient);
++    // This is not privileged-client status. Restrict the buffer experiment to
++    // the isolated test package and the exact observed device revision.
++    mDevice->setSuryaJpegBufferTrial(!mPrivilegedClient && mCameraIdStr == "0" &&
++            getPackageName() == "id.surya.aperture.test2" &&
++            android::base::GetProperty("ro.product.device", "") == "surya" &&
++            android::base::GetProperty("ro.vendor.build.version.incremental", "") ==
++                    "df90a68016");
+     return OK;
+ }
+ 
+diff --git a/services/camera/libcameraservice/common/CameraDeviceBase.h b/services/camera/libcameraservice/common/CameraDeviceBase.h
+index ad36e21..175de33 100644
+--- a/services/camera/libcameraservice/common/CameraDeviceBase.h
++++ b/services/camera/libcameraservice/common/CameraDeviceBase.h
+@@ -552,10 +552,12 @@ class CameraDeviceBase : public virtual FrameProducer {
+      * Set whether camera client is privileged or not
+      */
+     void setPrivilegedClient(bool privilegedClient) { mPrivilegedClient = privilegedClient; }
++    void setSuryaJpegBufferTrial(bool enabled) { mSuryaJpegBufferTrial = enabled; }
+ 
+ protected:
+     bool mImageDumpMask = 0;
+     bool mPrivilegedClient = false;
++    bool mSuryaJpegBufferTrial = false;
+     std::vector<int64_t> mStreamUseCaseOverrides;
+ };
+ 
+diff --git a/services/camera/libcameraservice/device3/Camera3Device.cpp b/services/camera/libcameraservice/device3/Camera3Device.cpp
+index 712f690..e44d89d 100644
+--- a/services/camera/libcameraservice/device3/Camera3Device.cpp
++++ b/services/camera/libcameraservice/device3/Camera3Device.cpp
+@@ -467,7 +467,18 @@ ssize_t Camera3Device::getJpegBufferSize(const CameraMetadata &info, uint32_t wi
+             (chosenMaxJpegResolution.width * chosenMaxJpegResolution.height);
+     ssize_t jpegBufferSize = scaleFactor * (maxJpegBufferSize - kMinJpegBufferSize) +
+             kMinJpegBufferSize;
+-    if (!mPrivilegedClient && jpegBufferSize > maxJpegBufferSize) {
++    // During the trial the framework reported a 48163592-byte clamp, and
++    // the vendor aggregator later attempted to map 191867904 bytes. Whether
++    // they are the same buffer is unproven. Restrict this experiment narrowly.
++    constexpr ssize_t kSuryaTrialBufferCeiling = 192 * 1024 * 1024;
++    const bool suryaBufferTrial = mSuryaJpegBufferTrial && mId == "0" &&
++            width == 9248 && height == 6944 && !useMaxSensorPixelModeThreshold &&
++            maxDefaultJpegResolution.width == 4624 && maxDefaultJpegResolution.height == 3472 &&
++            maxJpegBufferSize == 48163592 && jpegBufferSize <= kSuryaTrialBufferCeiling;
++    if (suryaBufferTrial && !mPrivilegedClient && jpegBufferSize > maxJpegBufferSize) {
++        ALOGI("Surya test: using bounded full-size JPEG buffer %zd", jpegBufferSize);
++    }
++    if (!mPrivilegedClient && !suryaBufferTrial && jpegBufferSize > maxJpegBufferSize) {
+         ALOGI("%s: jpeg buffer size calculated is > maxJpeg bufferSize(%zd), clamping",
+                   __FUNCTION__, maxJpegBufferSize);
+         jpegBufferSize = maxJpegBufferSize;
