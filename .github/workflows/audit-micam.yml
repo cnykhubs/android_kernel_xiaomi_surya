@@ -267,3 +267,46 @@ jobs:
           name: Aperture-JPEG-EXPERIMENTAL-one-boot
           path: ${{ runner.temp }}/deliverables/*
           if-no-files-found: error
+
+  package_v2:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    permissions:
+      actions: read
+      contents: write # Needed to read the existing draft T2 release.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify host safety checks and pinned candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s test/camera -p test_mount_safety.py -v
+          python3 -m unittest discover -s test/camera -p test_oneboot_v2.py -v
+          test "$(gh api "repos/$GH_REPO/actions/runs/49463287069" --jq '.status + " " + .conclusion + " " + .head_sha')" = 'completed success 21dec09ee9b93382c745b9994d661702afd195e8'
+          gh run download 49463287069 -n UNVERIFIED-CameraService-build-only-DO-NOT-FLASH -D "$RUNNER_TEMP/candidate"
+          python3 test/camera/package_v2.py "$RUNNER_TEMP/candidate"
+      - name: Verify isolated APK and stage experimental deliverables
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/trial"
+          gh release download aperture-surya-test-2 --repo "$GH_REPO" --pattern Aperture-Surya-test2.apk --dir "$RUNNER_TEMP/trial"
+          apk="$RUNNER_TEMP/trial/Aperture-Surya-test2.apk"
+          echo '4dfe02de2248860fe3a0a5f8b5a502cf3e0a189cac8d00b75e69001cb5eeb35b  '"$apk" | sha256sum -c
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep -F "package: name='id.surya.aperture.test2'"
+          cp "$RUNNER_TEMP/candidate/Surya-Aperture-JPEG-Trial-v2-OneBoot.zip" "$RUNNER_TEMP/trial/"
+          (cd "$RUNNER_TEMP/trial" && sha256sum Aperture-Surya-test2.apk Surya-Aperture-JPEG-Trial-v2-OneBoot.zip > SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Aperture-JPEG-EXPERIMENTAL-v2-one-boot
+          path: ${{ runner.temp }}/trial/*
+          if-no-files-found: error

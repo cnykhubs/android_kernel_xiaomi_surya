@@ -1,0 +1,6 @@
+id=surya_camera_service_trial_v2
+name=Surya CameraService - Temporary JPEG Test v2
+version=2.0-test
+versionCode=2
+author=Surya Camera Project
+description=Experimental Aperture T2 JPEG trial. Not a verified 64 MP fix. SELinux stays enforcing; reboots restore stock.

@@ -120,3 +120,18 @@ reads returned empty, which does not establish their cause. No change to
 SELinux or `/data` flags is appropriate. A host test now checks this exact
 mountinfo shape. The user was asked to disable the old module and reboot;
 recovery was not yet reported.
+
+## Follow-up: recovered stock and second mount strategy
+
+The user reports `init.svc.cameraserver=running`, the expected stock binary
+SHA-256 `c981ef97bba5eec1574374c1cd968145a23b5f3653b2d453e755c779a280c0fd`,
+and `# CONFIG_USER_NS is not set` after recovery. A separate v2 prototype uses
+a root-only, one-boot temporary tmpfs instead of bind-mounting directly from
+`/data`; it never remounts `/data` or modifies SELinux policy. Before using the
+binary, it checks init and script mount-namespace identity, the kernel config,
+SELinux enforcing, stock files, labels, SHA-256, init-visible mount flags and
+the tmpfs/bind identity. If any check fails it should skip or undo the mount.
+It disables itself before mounting. Host tests simulate error paths and use a
+real disposable Linux mount namespace; they do not verify Android policy,
+init timing, device boot, automatic recovery, HAL stability, or 64 MP capture.
+The v2 mount and the unchanged JPEG candidate have not yet been run on device.
