@@ -55,12 +55,17 @@ jobs:
           apk = 'system/app/SuryaMiuiCamera/SuryaMiuiCamera.apk'
           found = []
           callers = []
+          pixel_methods = []
           with zipfile.ZipFile(apk) as archive:
               for name in archive.namelist():
                   if not re.fullmatch(r'classes\d*\.dex', name):
                       continue
                   dex = DEX(archive.read(name))
                   for cls in dex.get_classes():
+                      if '/mode/pixel/' in cls.get_name():
+                          for method in cls.get_methods():
+                              if re.search(r'capture|stream|session|surface|size|qcfa|pixel|prepare', method.get_name(), re.I):
+                                  pixel_methods.append(cls.get_name() + '->' + method.get_name())
                       if cls.get_name().endswith('/pixel/PixelModuleDevice;'):
                           names = sorted({method.get_name() for method in cls.get_methods()})
                           print('::warning::PixelModuleDevice methods: ' + ', '.join(names)[:6000])
@@ -109,4 +114,5 @@ jobs:
                               print('::warning::Pixel selector static branch summary: ' + ' | '.join(sequence)[:6500])
           print('::warning::Session-selection candidates (static only): ' + (' | '.join(found[:15])[:6000] or 'none found'))
           print('::warning::Parallel-mode callers (static only): ' + (' | '.join(callers[:12])[:6500] or 'none found'))
+          print('::warning::Pixel-mode method names: ' + (' | '.join(sorted(set(pixel_methods))[:45])[:6000] or 'none found'))
           PY
