@@ -419,5 +419,24 @@ Any future CCI diagnosis should capture the active driver's IRQ status and
 register dump at failure, plus the exact EEPROM packet/map and power sequence;
 ISP diagnosis needs the full acquire request and kernel/vendor log around the
 first failing IFE/CSID reservation. Until then, these remain separate,
-unresolved symptoms. Do not treat the CRM lock candidate as a fix until its
-kernel build succeeds and the documented device stress test passes.
+unresolved symptoms. The CRM lock candidate now has a successful kernel
+build/package; do not treat it as a fix until the documented device stress test
+passes and the logged event is understood.
+
+### CRM queue-lock candidate build result
+
+Commit `0d5d0d22adbc0cf5b15c07e61b2607b4e9321898` adds the narrow queue-lookup
+mutex guard, source-contract tests, and the device-test checklist in
+`CRM_QUEUE_LOCK_TEST.md`. All four local source-contract tests passed. CI run
+[49561174387](https://github.com/cnykhubs/android_kernel_xiaomi_surya/actions/runs/49561174387)
+completed successfully: the source test passed, the Surya `Image.gz-dtb` build
+passed, and the workflow packaged and verified the AnyKernel3 installer against
+the built kernel and DTB. The candidate test ZIP is the artifact
+`Surya-KernelSU-Next-AnyKernel3-0d5d0d22.zip` (21,427,558 bytes); the matching
+kernel outputs/config are in artifact
+`surya-KernelSU-Next-r584948b-0d5d0d22adbc0cf5b15c07e61b2607b4e9321898`.
+Download artifacts from the linked Actions run. The ZIP is a persistent kernel
+installer, not a one-boot module; keep the stock boot/recovery route available.
+A successful compile/package is not a device boot or camera validation. The
+request-38/flush-39 error may remain expected cancellation, and EEPROM timeout
+and provider crash are unchanged and unresolved.
