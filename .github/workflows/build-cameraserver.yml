@@ -59,9 +59,8 @@ jobs:
           python3 test/camera/prepare.py reports/manifest.xml
           python3 test/camera/elf_check.py --report reports/stock.json
           if ! python3 -B -m unittest discover -s test/camera -v > "$RUNNER_TEMP/host-tests.log" 2>&1; then
-            cat "$RUNNER_TEMP/host-tests.log" >> "$GITHUB_STEP_SUMMARY"
-            grep -A24 -B2 -E '^(ERROR|FAIL):|^Traceback|^FAILED' "$RUNNER_TEMP/host-tests.log" | sed 's|^|::error::|' || true
-            tail -30 "$RUNNER_TEMP/host-tests.log" >&2
+            trap - ERR
+            cat "$RUNNER_TEMP/host-tests.log" | tee -a "$GITHUB_STEP_SUMMARY" >&2
             exit 1
           fi
       - name: Initialize standalone pinned source manifest
