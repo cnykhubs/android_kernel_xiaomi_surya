@@ -129,7 +129,8 @@ jobs:
           from androguard.core.dex import DEX
           logger.remove()
           targets = {
-              'Lcom/android/camera2/MiCamera2;': {'startPreviewSession', 'preparePhotoImageReader'},
+              'Lcom/android/camera2/MiCamera2;': {'startPreviewSession', 'startPreviewSessionImpl'},
+              'Lcom/android/camera2/MiCameraSurfaceManager;': {'preparePhotoImageReader', 'prepareRemoteImageReader'},
               'Lcom/android/camera2/MiCamera2ShotStill;': {'generateRequestBuilder'},
               'Lcom/android/camera2/MiCamera2Shot;': {'isInQcfaMode'},
           }
@@ -149,5 +150,7 @@ jobs:
                               name, value = ins.get_name(), ins.get_output()
                               if name.startswith(('invoke-', 'const', 'if-', 'goto', 'return', 'iget', 'sget', 'move')):
                                   rows.append(f'{offset:x} {name} {value}')
-                          print('::warning::TRACE ' + cls.get_name() + '->' + method.get_name() + method.get_descriptor() + ': ' + ' | '.join(rows)[:24000])
+
+                          for i in range(0, len(rows), 70):
+                              print('::warning::TRACE ' + cls.get_name() + '->' + method.get_name() + ' part ' + str(i // 70) + ': ' + ' | '.join(rows[i:i + 70])[:24000])
           PY
