@@ -93,3 +93,12 @@ were not captured, so verify those before making a definitive mount diagnosis.
 Do not weaken SELinux, grant nosuid_transition, or repeat the trial. The user
 has been asked to disable the module and reboot, but recovery is not yet
 confirmed.
+
+The checked-in kernel's `security/selinux/hooks.c:check_nnp_nosuid` asks
+`mnt_may_suid` before a domain transition. `fs/namespace.c:mnt_may_suid` can
+return false for `MNT_NOSUID`, a foreign mount namespace, or a user-namespace
+mismatch. Thus the observed `nosuid_transition` denial establishes that this
+kernel check failed, but it does not by itself identify which of those three
+conditions applied. A safe alternative mount strategy has not been proven; do
+not remove a mount security flag, weaken SELinux, or retry the withdrawn
+module to test one. No 64 MP result was obtained.
