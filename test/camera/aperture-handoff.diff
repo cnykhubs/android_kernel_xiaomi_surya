@@ -1,5 +1,5 @@
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 44d4ca8..72aaf19 100644
+index 44d4ca8..7dbff26 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -17,8 +17,8 @@ android {
@@ -8,8 +8,8 @@ index 44d4ca8..72aaf19 100644
          targetSdk = 35
 -        versionCode = 2
 -        versionName = "1.1-test2"
-+        versionCode = 3
-+        versionName = "1.2-test2-handoff"
++        versionCode = 4
++        versionName = "1.3-test2-handoff"
      }
  
      buildTypes {
@@ -134,39 +134,96 @@ index 3a583a7..bce0006 100644
          previewBlurView.isVisible = true
 diff --git a/app/src/main/java/org/lineageos/aperture/CameraHandoff.java b/app/src/main/java/org/lineageos/aperture/CameraHandoff.java
 new file mode 100644
-index 0000000..49e54a8
+index 0000000..6c7148c
 --- /dev/null
 +++ b/app/src/main/java/org/lineageos/aperture/CameraHandoff.java
-@@ -0,0 +1,36 @@
+@@ -0,0 +1,93 @@
 +// SPDX-License-Identifier: Apache-2.0
 +package org.lineageos.aperture;
 +
++import java.lang.ref.WeakReference;
 +import java.util.ArrayList;
 +import java.util.Collections;
 +import java.util.IdentityHashMap;
 +import java.util.List;
 +import java.util.Set;
 +
-+/** Main-thread-only gate. A device is busy until its actual onClosed callback. */
++/**
++ * Main-thread-only gate. A device is busy until its actual onClosed callback.
++ * Each beginOpen() returns a distinct Open handle, so a late callback from an
++ * earlier attempt cannot clear a newer attempt's pending open. A device
++ * identity that already delivered onClosed is remembered so a late
++ * onError/onDisconnected (which may repeat close() after the framework already
++ * closed the device) cannot add that identity back and block the gate forever.
++ */
 +final class CameraHandoff {
-+    private static boolean opening;
++    static final class Open { private Open() {} }
++
++    // Bounded, weak, identity-based memory of devices that already delivered
++    // onClosed. Weak references avoid retaining closed CameraDevice instances.
++    private static final int CLOSED_MEMORY = 64;
++    @SuppressWarnings("unchecked")
++    private static final WeakReference<Object>[] closed = new WeakReference[CLOSED_MEMORY];
++    private static int closedNext;
++
++    private static Open opening;
 +    private static final Set<Object> devices = Collections.newSetFromMap(new IdentityHashMap<>());
 +    private static final List<Runnable> waiters = new ArrayList<>();
 +    private CameraHandoff() {}
-+    static boolean isIdle() { return !opening && devices.isEmpty(); }
-+    static void beginOpen() {
++
++    static boolean isIdle() { return opening == null && devices.isEmpty(); }
++
++    static Open beginOpen() {
 +        if (!isIdle()) throw new IllegalStateException("camera handoff busy");
-+        opening = true;
++        Open open = new Open();
++        opening = open;
++        return open;
 +    }
-+    // Track before clearing 'opening': nobody can observe a transient idle state.
-+    static void opened(Object device) { devices.add(device); opening = false; }
-+    static void openFailed() { opening = false; notifyIdle(); }
-+    static void closed(Object device) { devices.remove(device); notifyIdle(); }
++
++    // Track the device before clearing this attempt's 'opening': nobody can observe
++    // a transient idle state. An identity that already reported onClosed is never
++    // added again.
++    static void opened(Object device, Open open) {
++        if (!wasClosed(device)) devices.add(device);
++        finish(open);
++    }
++
++    static void openFailed(Open open) { finish(open); }
++
++    static void closed(Object device) {
++        rememberClosed(device);
++        devices.remove(device);
++        notifyIdle();
++    }
++
 +    static void awaitIdle(Runnable action) {
 +        cancel(action);
 +        if (isIdle()) action.run(); else waiters.add(action);
 +    }
++
 +    static void cancel(Runnable action) { waiters.remove(action); }
++
++    private static void finish(Open open) {
++        if (opening != open) return;
++        opening = null;
++        notifyIdle();
++    }
++
++    private static boolean wasClosed(Object device) {
++        for (WeakReference<Object> ref : closed) {
++            if (ref != null && ref.get() == device) return true;
++        }
++        return false;
++    }
++
++    private static void rememberClosed(Object device) {
++        for (WeakReference<Object> ref : closed) {
++            if (ref != null && ref.get() == device) return;
++        }
++        closed[closedNext] = new WeakReference<>(device);
++        closedNext = (closedNext + 1) % CLOSED_MEMORY;
++    }
++
 +    private static void notifyIdle() {
 +        if (!isIdle()) return;
 +        List<Runnable> pending = new ArrayList<>(waiters);
@@ -175,10 +232,10 @@ index 0000000..49e54a8
 +    }
 +}
 diff --git a/app/src/main/java/org/lineageos/aperture/SuryaProActivity.java b/app/src/main/java/org/lineageos/aperture/SuryaProActivity.java
-index 4d1eae4..23ec778 100644
+index 4d1eae4..13452ec 100644
 --- a/app/src/main/java/org/lineageos/aperture/SuryaProActivity.java
 +++ b/app/src/main/java/org/lineageos/aperture/SuryaProActivity.java
-@@ -49,6 +49,19 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
+@@ -49,6 +49,20 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
      private boolean active, ready, raw, experimental, busy;
      private OrientationEventListener orientation;
      private final Runnable timeout = () -> failed("Tidak ada hasil dari HAL");
@@ -193,12 +250,13 @@ index 4d1eae4..23ec778 100644
 +    private final Runnable handoffTimeout = () -> {
 +        openWanted = false;
 +        CameraHandoff.cancel(tryOpen);
++        Log.d("SuryaPro", "handoff wait expired; idle=" + CameraHandoff.isIdle());
 +        if (active) status.setText("Kamera sebelumnya belum tertutup • ketuk Reset");
 +    };
      private int px(int dp) { return Math.round(dp * getResources().getDisplayMetrics().density); }
      private LinearLayout row(LinearLayout parent) {
          HorizontalScrollView strip = new HorizontalScrollView(this);
-@@ -278,6 +291,7 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
+@@ -278,6 +292,7 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
      }
      private void close() {
          ++generation;ui.removeCallbacks(timeout);
@@ -206,7 +264,7 @@ index 4d1eae4..23ec778 100644
          if (session!=null) session.close(); session=null;
          if (device!=null) device.close(); device=null;
          if (rawImage!=null) rawImage.close();rawImage=null;rawResult=null;
-@@ -292,19 +306,33 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
+@@ -292,19 +307,37 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
          }
          else {refresh();status.setText(text+" • ketuk Reset");}
      }
@@ -223,16 +281,19 @@ index 4d1eae4..23ec778 100644
          if(!active||!ready||device!=null||chars==null)return;
 +        if (!CameraHandoff.isIdle()) { reopen(); return; }
          int token=generation;status.setText("Membuka "+labels.get(id)+"…");
-+        CameraHandoff.beginOpen();
++        CameraHandoff.Open open=CameraHandoff.beginOpen();
++        Log.d("SuryaPro", "open " + id + " token " + token);
          try {manager.openCamera(id,new CameraDevice.StateCallback(){
 -            public void onDisconnected(CameraDevice c){c.close();if(token==generation)failed("Kamera terputus");}
 -            public void onError(CameraDevice c,int code){c.close();if(token!=generation)return;
-+            public void onClosed(CameraDevice c){ CameraHandoff.closed(c); }
++            public void onClosed(CameraDevice c){ Log.d("SuryaPro","closed "+System.identityHashCode(c)+" token "+token); CameraHandoff.closed(c); }
 +            public void onDisconnected(CameraDevice c){
-+                CameraHandoff.opened(c); c.close(); if(token==generation)failed("Kamera terputus");
++                Log.d("SuryaPro","disconnected token "+token);
++                CameraHandoff.opened(c,open); c.close(); if(token==generation)failed("Kamera terputus");
 +            }
 +            public void onError(CameraDevice c,int code){
-+                CameraHandoff.opened(c); c.close(); if(token!=generation)return;
++                Log.d("SuryaPro","error "+code+" token "+token+" gen "+generation);
++                CameraHandoff.opened(c,open); c.close(); if(token!=generation)return;
                  if((code==ERROR_CAMERA_IN_USE||code==ERROR_MAX_CAMERAS_IN_USE)&&retries++<2){
 -                    close();int next=generation;ui.postDelayed(()->{if(next==generation)open();},500);
 +                    close(); openWanted=true; ui.postDelayed(handoffTimeout,8000);
@@ -240,16 +301,29 @@ index 4d1eae4..23ec778 100644
                  }else failed("Kamera ditolak: "+code);
              }
              public void onOpened(CameraDevice c){
-+                CameraHandoff.opened(c);
++                Log.d("SuryaPro","opened token "+token+" gen "+generation);
++                CameraHandoff.opened(c,open);
                  if(token!=generation){c.close();return;}device=c;
                  try {
                      reader=ImageReader.newInstance(output.getWidth(),output.getHeight(),raw?ImageFormat.RAW_SENSOR:ImageFormat.JPEG,2);
-@@ -315,7 +343,7 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
+@@ -315,7 +348,7 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
                      },ui);
                  }catch(Exception e){failed("Sesi ditolak");}
              }
 -        },ui);}catch(Exception e){failed("Kamera tidak tersedia");}
-+        },ui);}catch(Exception e){ CameraHandoff.openFailed(); failed("Kamera tidak tersedia"); }
++        },ui);}catch(Exception e){ Log.e("SuryaPro","Open",e); CameraHandoff.openFailed(open); failed("Kamera tidak tersedia"); }
      }
      private int shotAngle;
      private void capture(){
+diff --git a/app/src/main/res/values/config.xml b/app/src/main/res/values/config.xml
+index 7d9c50b..5715e07 100644
+--- a/app/src/main/res/values/config.xml
++++ b/app/src/main/res/values/config.xml
+@@ -56,6 +56,5 @@
+     -->
+     <string-array name="config_additionalVideoConfigurations">
+         <item>0</item><item>fhd</item><item>60|120</item>
+-        <item>0</item><item>hd</item><item>60</item>
+-        <item>21</item><item>hd|fhd</item><item>60</item>
++        <item>1</item><item>fhd</item><item>30</item>
+     </string-array>

@@ -228,17 +228,42 @@ supported quality if needed. These are source defaults, not evidence of the
 actual recorded resolution, bitrate, encoder, focus, or exposure. No video
 quality fix is established by the 64 MP JPEG change.
 
-### T2 handoff trial build (device testing pending)
+### T2 camera-handoff trial (experimental; device testing pending)
 
-The T2-based experimental APK in Actions run 49506084212 applies
-`aperture-handoff.diff` after the pinned T2 patch. Its handoff gate tracks
-outstanding Camera2 opens and actual onClosed callbacks and defers reopening;
-CameraX is unbound and observed closed before entering the Camera2 screen, and
-CameraX rebinding is gated when returning. An eight-second wait aborts rather
-than intentionally opening both devices. The host JVM state-machine test and
-APK build/signature checks passed, but Android lifecycle, vendor driver behavior,
-and whether this resolves the reported SIGABRT require real device tests.
-The package includes the unchanged, SHA-verified v3 one-boot module; it does not
-change video quality, bitrate or HAL. The APK uses the same test package name
-but a newly generated signing key and cannot update the old T2 APK in place.
-Artifact 16862955930 is experimental, not a production or persistent fix.
+The source deliverable is `aperture-handoff.diff`, applied after the pinned
+`Aperture-Surya-T2.patch` (Aperture base `c0b22441a59953f9f9f5bb5b1fb5079c4ce61caa`).
+It bumps the test APK to versionCode 4 / `1.3-test2-handoff` and adds a
+Camera2 handoff gate. The gate does not declare the camera idle merely because
+`close()` was called: it tracks an outstanding open and live device identities
+until the real `onClosed` callback. A 64-slot weak-reference ring remembers
+recently closed device identities to reject a late `onOpened`; old references
+are not kept alive by this history. Waits are bounded at eight seconds and
+fail closed (no deliberate overlapping open) if idle is not reached. SuryaPro
+reopen and camera-switch paths wait on that gate; the CameraX-to-Camera2 launch
+waits for CameraX to reach CLOSED, and returning to CameraX is also gated.
+This is experimental synchronization logic, not a kernel, HAL, or camera
+quality repair.
+
+The change trims the extra video-configuration overlay to camera 0 FHD
+60|120 and camera 1 FHD 30. This is a metadata/UI configuration cleanup only;
+it does not prove either mode works or deliver 60 fps. In particular, the
+available 1080p minimum frame duration and vendor FPS tables remain unresolved.
+It does not claim to improve video quality, bitrate, autofocus, or the reported
+camera-server failure.
+
+The host JVM regression test checks stale closed-device re-addition, stale
+open handles, duplicate idle waiters, and 40 distinct device identities. Local
+ECJ compilation/execution and compilation of the changed Android activity
+against an Android API jar passed. These are source/host checks; they do not
+run Android callbacks or exercise the device's vendor camera stack. CI's
+`build_handoff_trial` job is the authoritative `javac`/APK build and artifact
+check. Its latest artifact and run status must be recorded below after the
+workflow completes. The earlier artifact `16862955930` was versionCode 3 and
+is superseded; do not use it as the handoff deliverable.
+
+The package uses the same test package name but is signed with a newly
+generated per-run key, so it cannot update an installed build in place. The
+APK and bundled v3 one-boot ZIP are experimental. Device testing, including
+install/uninstall behavior, repeat handoffs, process death, reboot rollback,
+and camera capture, remains pending. Do not combine the ZIP with other camera
+modules, and do not describe this as a production or persistent fix.
