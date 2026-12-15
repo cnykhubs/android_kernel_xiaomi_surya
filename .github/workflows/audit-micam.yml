@@ -1,0 +1,45 @@
+name: Audit supplied Mi Camera metadata
+on:
+  push:
+    paths:
+      - '.github/workflows/audit-micam.yml'
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: cnykhubs/micam
+          ref: 1fb461862ca29d2516cbb81e3aecd1d4399d9372
+          lfs: true
+          persist-credentials: false
+      - name: Verify and inspect APK without executing it
+        run: |
+          set -euo pipefail
+          apk=system/app/SuryaMiuiCamera/SuryaMiuiCamera.apk
+          echo 'b9e144441bc627fb72993fed8c6b88c880fc70d13397340e1cc3e5cbe6974c4a  '"$apk" | sha256sum -c
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+          python3 - "$apk" "$RUNNER_TEMP/badging.txt" <<'PY'
+          import collections, re, sys, zipfile
+          for line in open(sys.argv[2], errors='replace'):
+              if line.startswith(('package:', 'sdkVersion:', 'targetSdkVersion:', 'uses-library:')):
+                  safe = re.sub(r'[^A-Za-z0-9_ .:=-]', '', line.strip())[:220]
+                  print('::warning::APK metadata ' + safe)
+          matches = set()
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              dex = [n for n in z.namelist() if re.fullmatch(r'classes\d*\.dex', n)]
+              print('::warning::DEX file count ' + str(len(dex)))
+              for name in dex:
+                  data = z.read(name)
+                  for token in re.findall(rb'[ -~]{6,160}', data):
+                      if re.search(rb'qcfa|ultrapixel|ultra_pixel|highresolution|high_resolution|64mp|remosaic', token, re.I):
+                          token = re.sub(rb'[^A-Za-z0-9_.$/:;<>-]', b'', token)
+                          if token:
+                              matches.add(token.decode('ascii', 'ignore')[:160])
+          # Read-only string clues, not evidence of functional 64 MP capture.
+          print('::warning::High-resolution string clues: ' + ' | '.join(sorted(matches)[:45])[:5500])
+          PY
