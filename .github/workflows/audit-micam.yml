@@ -65,15 +65,16 @@ jobs:
                           if not code:
                               continue
                           method_name = method.get_name()
-                          if method_name != 'getOperatingMode':
-                              continue
-                          instructions = list(code.get_bc().get_instructions())
-                          # Keep only methods containing an Ultra Pixel/QCFA log or field.
-                          if not any(re.search(r'ULTRA_PIXEL|QCFA|REMOSAIC', ins.get_output(), re.I)
+                          instructions = code.get_bc().get_instructions()
+                          # Release builds can obfuscate method names. Match the
+                          # actual diagnostic strings, not just the method name.
+                          if not any(ins.get_name().startswith('const-string') and
+                                     re.search(r'getOperatingMode.*(QCFA|ULTRA_PIXEL)|apply.*remosaic.*request',
+                                               ins.get_output(), re.I)
                                      for ins in instructions):
                               continue
                           constants = []
-                          for ins in instructions:
+                          for ins in code.get_bc().get_instructions():
                               if ins.get_name().startswith('const') and 'string' not in ins.get_name():
                                   constants.append(re.sub(r'[^A-Za-z0-9_, -]', '', ins.get_output())[:80])
                           class_name = re.sub(r'[^A-Za-z0-9_/$;.-]', '', cls.get_name())
