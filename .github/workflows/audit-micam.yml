@@ -67,6 +67,13 @@ jobs:
                               continue
                           method_name = method.get_name()
                           class_name = re.sub(r'[^A-Za-z0-9_/$;.-]', '', cls.get_name())
+                          if class_name.endswith('/pixel/PixelModuleDevice;') and method_name in ('getOperatingMode', 'getOpMode'):
+                              sequence = []
+                              for offset, ins in method.get_instructions_idx():
+                                  if ins.get_name().startswith(('const', 'if-', 'goto', 'return', 'invoke-', 'iget', 'sget', 'move')):
+                                      text = f'{offset:x} {ins.get_name()} {ins.get_output()}'
+                                      sequence.append(re.sub(r'[^A-Za-z0-9_/$;:., ()+<>-]', '', text)[:160])
+                              print('::warning::Pixel selector ' + method_name + ': ' + ' | '.join(sequence)[:6500])
                           if any('getParallelOpMode' in ins.get_output() for ins in code.get_bc().get_instructions()
                                  if ins.get_name().startswith('invoke-')):
                               calls = []
