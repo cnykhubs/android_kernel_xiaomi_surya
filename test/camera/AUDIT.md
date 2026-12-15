@@ -76,7 +76,20 @@ the camera service or provider exposed zero devices. The user subsequently
 reported the module status: `One-boot overlay mounted. Reboot to restore stock.`
 That confirms the hook reported the experimental binary mounted; it does not
 identify the underlying failure. After disabling the trial module and rebooting,
-the user reports that the stock camera is normal again. The timing is concerning
-but not a root-cause analysis. The previously supplied trial is withdrawn; do
+the user initially expected stock camera to return to normal after reboot, but
+clarified that they had **not yet rebooted** and had not confirmed recovery. The previously supplied trial is withdrawn; do
 not re-enable, repackage, or retry it, or repeat the unsafe RAW attempt.
 Static ELF checks and host simulations did not establish camera functionality.
+
+## Follow-up: cameraserver could not start
+
+The subsequent live log reports `init.svc.cameraserver=restarting`, repeated
+`init: cannot execv('/system/bin/cameraserver') ... Permission denied`, and
+SELinux `avc: denied { nosuid_transition }` from `init` to `cameraserver`.
+The mounted test executable was not successfully started in that interval,
+so the trial did not test the JPEG capture change. The denial is consistent
+with executing a domain-transitioning binary from a nosuid mount; mount flags
+were not captured, so verify those before making a definitive mount diagnosis.
+Do not weaken SELinux, grant nosuid_transition, or repeat the trial. The user
+has been asked to disable the module and reboot, but recovery is not yet
+confirmed.
