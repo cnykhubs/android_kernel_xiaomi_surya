@@ -227,3 +227,18 @@ passes the selected quality to CameraX QualitySelector, falling back to a
 supported quality if needed. These are source defaults, not evidence of the
 actual recorded resolution, bitrate, encoder, focus, or exposure. No video
 quality fix is established by the 64 MP JPEG change.
+
+### T2 handoff trial build (device testing pending)
+
+The T2-based experimental APK in Actions run 49506084212 applies
+`aperture-handoff.diff` after the pinned T2 patch. Its handoff gate tracks
+outstanding Camera2 opens and actual onClosed callbacks and defers reopening;
+CameraX is unbound and observed closed before entering the Camera2 screen, and
+CameraX rebinding is gated when returning. An eight-second wait aborts rather
+than intentionally opening both devices. The host JVM state-machine test and
+APK build/signature checks passed, but Android lifecycle, vendor driver behavior,
+and whether this resolves the reported SIGABRT require real device tests.
+The package includes the unchanged, SHA-verified v3 one-boot module; it does not
+change video quality, bitrate or HAL. The APK uses the same test package name
+but a newly generated signing key and cannot update the old T2 APK in place.
+Artifact 16862955930 is experimental, not a production or persistent fix.
