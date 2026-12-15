@@ -131,11 +131,8 @@ jobs:
           from androguard.core.dex import DEX
           logger.remove()
           targets = {
-              'Lcom/android/camera2/MiCamera2;': {'startPreviewSessionImpl'},
-              'Lcom/android/camera2/MiCameraSurfaceManager;': {'preparePhotoImageReader', 'prepareRemoteImageReader'},
-              'Lcom/android/camera2/MiCamera2ShotStill;': {'generateRequestBuilder'},
-              'Lcom/android/camera2/MiCamera2Shot;': {'isInQcfaMode'},
-              'Lcom/android/camera/features/mode/pixel/PixelModule;': {'updatePictureSize', 'updateOutputSize', 'getPictureSize'},
+              'Lcom/android/camera/module/image/ModuleSizeFormatManager;': {'updateNormalSurfacePicSize', 'updateParallelSessionPicSize'},
+              'Lcom/android/camera/module/Camera2Module;': {'startPreview'},
           }
           with zipfile.ZipFile('system/app/SuryaMiuiCamera/SuryaMiuiCamera.apk') as archive:
               for name in archive.namelist():
@@ -150,7 +147,7 @@ jobs:
                               continue
                           instructions = list(method.get_instructions_idx())
                           selected = set()
-                          pattern = re.compile(r'createCaptureSession|isInQcfaMode|getPreviewSurface|addTarget|PhotoImageReader|applySettingsForCapture|getPhotoFormat|getPhotoSize|startPreviewSessionImpl|operatingMode', re.I)
+                          pattern = re.compile(r'pixel|qcfa|ultra|format|size|picture|parallel|startPreviewSession', re.I)
                           for i, (offset, ins) in enumerate(instructions):
                               if pattern.search(ins.get_output()):
                                   selected.update(range(max(0, i - 5), min(len(instructions), i + 6)))
