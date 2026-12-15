@@ -247,12 +247,15 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
+          trap 'echo "::error::Trial APK verification failed on line $LINENO"' ERR
           mkdir -p "$RUNNER_TEMP/deliverables"
           gh release download aperture-surya-test-2 --repo "$GH_REPO" --pattern Aperture-Surya-test2.apk --dir "$RUNNER_TEMP/deliverables"
           apk="$RUNNER_TEMP/deliverables/Aperture-Surya-test2.apk"
           echo '4dfe02de2248860fe3a0a5f8b5a502cf3e0a189cac8d00b75e69001cb5eeb35b  '"$apk" | sha256sum -c
+          echo '::notice::Trial APK hash verified'
           tools="$ANDROID_HOME/build-tools/35.0.0"
           "$tools/apksigner" verify --verbose --print-certs "$apk"
+          echo '::notice::Trial APK signature verified'
           "$tools/aapt" dump badging "$apk" | grep -F "package: name='id.surya.aperture.test2'"
           cp "$RUNNER_TEMP/candidate/Surya-CameraService-OneBoot.zip" "$RUNNER_TEMP/deliverables/"
           sha256sum "$RUNNER_TEMP/deliverables/"* > "$RUNNER_TEMP/deliverables/SHA256SUMS"
