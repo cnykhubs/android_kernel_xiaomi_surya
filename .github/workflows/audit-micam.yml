@@ -1,5 +1,6 @@
 name: Audit supplied Mi Camera metadata
 on:
+  workflow_dispatch:
   push:
     paths:
       - '.github/workflows/audit-micam.yml'
@@ -118,4 +119,35 @@ jobs:
                               print('::warning::Pixel selector static branch summary: ' + ' | '.join(sequence)[:6500])
           print('::warning::Session-selection candidates (static only): ' + (' | '.join(found[:15])[:6000] or 'none found'))
           print('::warning::Module operating-mode callers: ' + (' | '.join(sorted(set(mode_callers))[:30])[:6000] or 'none found'))
+          PY
+      - name: Trace exact session and capture entry points
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import re, zipfile
+          from loguru import logger
+          from androguard.core.dex import DEX
+          logger.remove()
+          targets = {
+              'Lcom/android/camera2/MiCamera2;': {'startPreviewSession', 'preparePhotoImageReader'},
+              'Lcom/android/camera2/MiCamera2ShotStill;': {'generateRequestBuilder'},
+              'Lcom/android/camera2/MiCamera2Shot;': {'isInQcfaMode'},
+          }
+          with zipfile.ZipFile('system/app/SuryaMiuiCamera/SuryaMiuiCamera.apk') as archive:
+              for name in archive.namelist():
+                  if not re.fullmatch(r'classes\d*\.dex', name):
+                      continue
+                  dex = DEX(archive.read(name))
+                  for cls in dex.get_classes():
+                      if cls.get_name() not in targets:
+                          continue
+                      for method in cls.get_methods():
+                          if method.get_name() not in targets[cls.get_name()] or not method.get_code():
+                              continue
+                          rows = []
+                          for offset, ins in method.get_instructions_idx():
+                              name, value = ins.get_name(), ins.get_output()
+                              if name.startswith(('invoke-', 'const', 'if-', 'goto', 'return', 'iget', 'sget', 'move')):
+                                  rows.append(f'{offset:x} {name} {value}')
+                          print('::warning::TRACE ' + cls.get_name() + '->' + method.get_name() + method.get_descriptor() + ': ' + ' | '.join(rows)[:24000])
           PY
