@@ -271,6 +271,7 @@ diff --git a/app/src/main/java/org/lineageos/aperture/SuryaProActivity.java b/ap
 +            status.setText(frontFullSizeTrial() ? "Uji jalur selfie 20 MP • pratinjau aktif" :
 +                    output+"  •  "+(experimental?"Uji vendor":"Siap"));
 +        }
+-        try { session.setRepeatingRequest(request(false),null,ui);status.setText(output+"  •  "+(experimental?"Uji vendor":"Siap")); }
          catch(Exception e){failed("Pengaturan ditolak");}
      }
      private void close() {

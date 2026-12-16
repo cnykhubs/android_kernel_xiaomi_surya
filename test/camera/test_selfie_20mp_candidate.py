@@ -100,6 +100,11 @@ int main() {
             )
             subprocess.run([str(root / "test")], cwd=root, check=True)
 
+    def test_aperture_patch_files_are_well_formed(self):
+        for patch in (HERE.parent.parent / "Aperture-Surya-T2.patch", HERE / "aperture-handoff.diff"):
+            subprocess.run(["git", "apply", "--numstat", str(patch)], check=True,
+                           stdout=subprocess.PIPE, text=True)
+
     def test_aperture_test_option_uses_vendor_full_size_only(self):
         patch = (HERE / "aperture-handoff.diff").read_text()
         self.assertIn("versionCode = 10", patch)
