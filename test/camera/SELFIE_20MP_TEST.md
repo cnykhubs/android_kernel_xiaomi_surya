@@ -7,18 +7,24 @@ Use the v3-active `dumpsys media.camera` audit in
 standard Android stream list exposes JPEG only through 2592 x 1940, but the
 Xiaomi `availableStreamConfigurations` and
 `availableLimitStreamConfigurations` both list the vendor BLOB entry
-5184 x 3880. The patch below tests whether standard framework rounding is
-preventing the app from using that HAL-advertised vendor stream.
+5184 x 3880. The r2 device run confirms the exact vendor stream can be configured when
+CameraService rounding is narrowly bypassed. That run then exposed a separate
+CameraService JPEG-buffer clamp, which is the target of the follow-up trial.
 
 ## Candidate source files
 
 - `aperture-handoff.diff` adds a camera-1-only `5184x3880` selection to the
   isolated test app (versionCode 9 / `1.4-test-selfie20mp-r2`). It does not
   broaden the normal camera size list.
-- For the follow-up build, the 20 MP still session omits the preview stream to
-  isolate a possible unsupported concurrent stream combination. It logs
-  configure, capture-start/failure and image-arrival stages; this is a bounded
-  diagnostic, not evidence that the HAL accepts the stream.
+- The r2 device log confirmed camera 1 configured the exact 5184x3880 JPEG
+  stream with preview omitted, and Camera2 reported capture-start and
+  capture-completed, but no JPEG reached ImageReader. CameraService explicitly
+  logged that its calculated JPEG buffer exceeded the camera's 15,085,448-byte
+  `android.jpeg.maxSize` and was clamped. The follow-up buffer trial therefore
+  extends the existing exact-device/package gate to camera 1 and permits only
+  the exact 5184x3880 request with the observed 2592x1940 / 15,085,448-byte
+  metadata tuple and a 64 MiB hard ceiling. This is still experimental and
+  requires a new on-device capture to validate.
 - `experimental-surya-selfie-jpeg.diff` is an incremental patch applied after
   the original v3 `experimental-surya-jpeg.diff`. Together they bypass rounding
   only for nonprivileged `id.surya.aperture.test2`, logical (non-physical)
@@ -26,6 +32,11 @@ preventing the app from using that HAL-advertised vendor stream.
   and the exact vendor sizes: rear ID 0 at 9248 x 6944 (existing v3 behavior),
   or front ID 1 at 5184 x 3880 (new test). Other clients, cameras, sizes, RAW,
   and formats continue through normal rounding.
+- `experimental-jpeg-buffer.diff` now allows the front 5184x3880 request to
+  exceed `android.jpeg.maxSize` only for that same nonprivileged test client,
+  only with observed standard JPEG metadata 2592x1940 / 15,085,448 bytes, and
+  only if the calculated buffer is at most 64 MiB. The rear trial remains
+  separately pinned to its previously observed metadata and 192 MiB ceiling.
 - `test_selfie_20mp_candidate.py` checks patch applicability against the pinned
   CameraService source when `SURYA_AV_SOURCE` is supplied, compiles the exact
   client and stream predicates as a host test, and checks the app test option.
