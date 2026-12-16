@@ -59,6 +59,15 @@ class Trial(unittest.TestCase):
                 package.package(root)
             self.assertFalse(list(root.glob('*.zip')))
 
+    def test_package_uses_audited_tmpfs_module(self):
+        scripts = package.module_scripts('a' * 64)
+        self.assertIn('id=surya_camera_service_trial_v2', scripts['module.prop'])
+        self.assertIn('/system/bin/mount -t tmpfs', scripts['post-mount.sh'])
+        self.assertIn('safe_mount_flags /proc/1/mountinfo "$server"', scripts['post-mount.sh'])
+        self.assertIn('same_tmpfs_mount /proc/1/mountinfo "$scratch" "$server"', scripts['post-mount.sh'])
+        self.assertNotIn('mount -o bind "$PWD/candidate"', scripts['post-mount.sh'])
+        self.assertIn('mount-safety.sh', scripts)
+
     def test_boot(self):
         for case in ('ok', 'disabled', 'unarmed', 'qcfa', 'pending', 'config', 'candidate',
                      'stock', 'symlink', 'late', 'rom', 'running', 'context', 'chcon', 'mount',

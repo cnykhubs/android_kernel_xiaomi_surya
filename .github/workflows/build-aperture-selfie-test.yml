@@ -1,23 +1,26 @@
 name: Build Surya selfie test APK and bundle
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - '.github/workflows/build-aperture-selfie-test.yml'
-      - 'Aperture-Surya-T2.patch'
-      - 'test/camera/aperture-handoff.diff'
-      - 'test/camera/SELFIE_20MP_TEST.md'
-      - 'test/camera/SELFIE_20MP_DUMPSYS_AUDIT.md'
+    inputs:
+      camera_build_run_id:
+        description: Successful build-cameraserver Actions run ID to bundle
+        required: true
+        type: string
+  workflow_run:
+    workflows: [Surya cameraserver preflight and conditional Soong build]
+    types: [completed]
 permissions:
   contents: read
   actions: read
 jobs:
   apk:
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
           sparse-checkout: |
             Aperture-Surya-T2.patch
@@ -32,7 +35,7 @@ jobs:
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: Surya-selfie-20MP-oneboot-TEST-ONLY
-          run-id: 49702421179
+          run-id: ${{ github.event.workflow_run.id || inputs.camera_build_run_id }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/candidate-input/
       - name: Pin Aperture source and apply the two Surya test patches
