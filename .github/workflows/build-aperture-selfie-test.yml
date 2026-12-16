@@ -34,7 +34,7 @@ jobs:
           name: Surya-selfie-20MP-oneboot-TEST-ONLY
           run-id: 49702421179
           github-token: ${{ github.token }}
-          path: bundle
+          path: ${{ runner.temp }}/candidate-input/
       - name: Pin Aperture source and apply the two Surya test patches
         run: |
           set -euo pipefail
@@ -53,23 +53,36 @@ jobs:
       - name: Build and sign the isolated test APK
         run: |
           set -euo pipefail
+          trap 'echo "::error::APK workflow failed at line $LINENO"' ERR
           src="$RUNNER_TEMP/aperture"
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-          test -n "$sdk"
+          if [[ -z "$sdk" ]]; then echo '::error::Android SDK environment is not configured'; exit 1; fi
           packages=()
           [[ -d "$sdk/platforms/android-35" ]] || packages+=('platforms;android-35')
           [[ -x "$sdk/build-tools/35.0.0/zipalign" ]] || packages+=('build-tools;35.0.0')
           if (( ${#packages[@]} )); then
-            yes | "$sdk/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
+            yes | "$sdk/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
             "$sdk/cmdline-tools/latest/bin/sdkmanager" "${packages[@]}"
           fi
           cd "$src"
-          ./gradlew --no-daemon --stacktrace app:assembleRelease
+          if ! ./gradlew --no-daemon --stacktrace app:assembleRelease > "$RUNNER_TEMP/apk-gradle.log" 2>&1; then
+            cat "$RUNNER_TEMP/apk-gradle.log" >> "$GITHUB_STEP_SUMMARY"
+            grep -Ei -A5 -B2 '(^e: |error:|failed|exception|could not|what went wrong|^\\* What went wrong:)' "$RUNNER_TEMP/apk-gradle.log" | tail -80 | sed 's/^/::error::/'
+            exit 1
+          fi
           mapfile -t apks < <(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' -print)
-          test "${#apks[@]}" -eq 1
+          if (( ${#apks[@]} != 1 )); then
+            find app/build/outputs/apk -type f -name '*.apk' -print | sed 's/^/::error::/'
+            echo '::error::Expected exactly one release APK'
+            exit 1
+          fi
           build_tools="$sdk/build-tools/35.0.0"
           mapfile -t modules < <(find "$RUNNER_TEMP/candidate-input" -type f -name 'Surya-CameraService-OneBoot.zip' -print)
-          test "${#modules[@]}" -eq 1
+          if (( ${#modules[@]} != 1 )); then
+            find "$RUNNER_TEMP/candidate-input" -maxdepth 6 -type f -print | sed 's/^/::error::/'
+            echo '::error::Expected exactly one statically checked module ZIP'
+            exit 1
+          fi
           mkdir -p "$GITHUB_WORKSPACE/bundle"
           cp "${modules[0]}" "$GITHUB_WORKSPACE/bundle/Surya-CameraService-OneBoot.zip"
           "$build_tools/zipalign" -p -f 4 "${apks[0]}" "$RUNNER_TEMP/aperture-aligned.apk"
@@ -94,5 +107,5 @@ jobs:
         if: success()
         with:
           name: Surya-selfie-20MP-APK-and-module-TEST-ONLY
-          path: ${{ runner.temp }}/candidate-input/
+          path: bundle/
           if-no-files-found: error
