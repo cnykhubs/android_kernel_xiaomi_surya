@@ -98,7 +98,7 @@ jobs:
             "$RUNNER_TEMP/aperture-aligned.apk"
           "$build_tools/apksigner" verify --verbose "$GITHUB_WORKSPACE/bundle/Surya-Aperture-selfie20MP-TEST-ONLY.apk"
           "$build_tools/aapt" dump badging "$GITHUB_WORKSPACE/bundle/Surya-Aperture-selfie20MP-TEST-ONLY.apk" \
-            | grep -F "package: name='id.surya.aperture.test2' versionCode='8' versionName='1.4-test-selfie20mp-r1'"
+            | grep -F "package: name='id.surya.aperture.test2' versionCode='9' versionName='1.4-test-selfie20mp-r2'"
           cp "$GITHUB_WORKSPACE/test/camera/aperture-handoff.diff" "$GITHUB_WORKSPACE/bundle/"
           cp "$GITHUB_WORKSPACE/test/camera/SELFIE_20MP_TEST.md" "$GITHUB_WORKSPACE/bundle/"
           cp "$GITHUB_WORKSPACE/test/camera/SELFIE_20MP_DUMPSYS_AUDIT.md" "$GITHUB_WORKSPACE/bundle/"

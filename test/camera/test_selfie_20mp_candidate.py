@@ -102,9 +102,13 @@ int main() {
 
     def test_aperture_test_option_uses_vendor_full_size_only(self):
         patch = (HERE / "aperture-handoff.diff").read_text()
-        self.assertIn("versionCode = 8", patch)
+        self.assertIn("versionCode = 9", patch)
         self.assertIn('id.equals("1") && full!=null && full.getWidth()==5184 && full.getHeight()==3880', patch)
         self.assertIn("Uji selfie vendor 20 MP", patch)
+        self.assertIn("frontFullSizeTrial()", patch)
+        self.assertIn("pratinjau dijeda", patch)
+        self.assertIn("capture_failed reason=", patch)
+        self.assertIn("Timeout HAL • start=", patch)
         self.assertIn("experimental-surya-selfie-jpeg.diff", (HERE / "SELFIE_20MP_TEST.md").read_text())
 
 

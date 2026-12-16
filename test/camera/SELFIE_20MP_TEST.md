@@ -13,8 +13,12 @@ preventing the app from using that HAL-advertised vendor stream.
 ## Candidate source files
 
 - `aperture-handoff.diff` adds a camera-1-only `5184x3880` selection to the
-  isolated test app (versionCode 8 / `1.4-test-selfie20mp-r1`). It does not
+  isolated test app (versionCode 9 / `1.4-test-selfie20mp-r2`). It does not
   broaden the normal camera size list.
+- For the follow-up build, the 20 MP still session omits the preview stream to
+  isolate a possible unsupported concurrent stream combination. It logs
+  configure, capture-start/failure and image-arrival stages; this is a bounded
+  diagnostic, not evidence that the HAL accepts the stream.
 - `experimental-surya-selfie-jpeg.diff` is an incremental patch applied after
   the original v3 `experimental-surya-jpeg.diff`. Together they bypass rounding
   only for nonprivileged `id.surya.aperture.test2`, logical (non-physical)

@@ -6,8 +6,8 @@ index 44d4ca8..f75c83e 100644
          targetSdk = 35
 -        versionCode = 2
 -        versionName = "1.1-test2"
-+        versionCode = 8
-+        versionName = "1.4-test-selfie20mp-r1"
++        versionCode = 9
++        versionName = "1.4-test-selfie20mp-r2"
      }
 diff --git a/app/src/main/java/org/lineageos/aperture/CameraActivity.kt b/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
 index 3a583a7..bce0006 100644
@@ -208,15 +208,23 @@ index 0000000..6c7148c
 +    }
 +}
 diff --git a/app/src/main/java/org/lineageos/aperture/SuryaProActivity.java b/app/src/main/java/org/lineageos/aperture/SuryaProActivity.java
-index 4d1eae4..73fdc57 100644
 --- a/app/src/main/java/org/lineageos/aperture/SuryaProActivity.java
 +++ b/app/src/main/java/org/lineageos/aperture/SuryaProActivity.java
-@@ -40,2 +40,3 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
+@@ -38,6 +38,7 @@
+     private TotalCaptureResult rawResult;
+     private TextView status;
      private Button shoot, lens, quality, exposure, shutter, wb, focus, scene;
 +    private AlertDialog mismatchDialog;
      private String id = "0";
-@@ -51,2 +52,16 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
-     private final Runnable timeout = () -> failed("Tidak ada hasil dari HAL");
+     private Size output, viewSize;
+     private String last = "Belum ada hasil";
+@@ -48,7 +49,22 @@
+     private float distance = -1;
+     private boolean active, ready, raw, experimental, busy;
+     private OrientationEventListener orientation;
+-    private final Runnable timeout = () -> failed("Tidak ada hasil dari HAL");
++    private boolean captureStarted, imageReceived;
++    private final Runnable timeout = () -> failed("Timeout HAL • start="+captureStarted+" image="+imageReceived);
 +    private boolean openWanted;
 +    private final Runnable tryOpen = () -> {
 +        if (!openWanted || !active || !ready) return;
@@ -232,7 +240,11 @@ index 4d1eae4..73fdc57 100644
 +        if (active) status.setText("Kamera sebelumnya belum tertutup • ketuk Reset");
 +    };
      private int px(int dp) { return Math.round(dp * getResources().getDisplayMetrics().density); }
-@@ -193,3 +208,9 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
+     private LinearLayout row(LinearLayout parent) {
+         HorizontalScrollView strip = new HorizontalScrollView(this);
+@@ -191,7 +207,13 @@
+         if (dng!=null) { sizes.add(dng); names.add("RAW / DNG  ·  "+dng); }
+         Size full=chars.get(SENSOR_INFO_PIXEL_ARRAY_SIZE);
          final int trial=sizes.size();
 -        if ((id.equals("0") || id.equals("1")) && full!=null && full.getWidth()>jpegSizes.get(0).getWidth() && !jpegSizes.contains(full)) {
 +        // Experimental only: camera 1's Xiaomi stream metadata lists a 5184x3880
@@ -243,11 +255,31 @@ index 4d1eae4..73fdc57 100644
 +            names.add("Uji selfie vendor 20 MP · "+mp(full)+" · "+full);
 +        } else if (id.equals("0") && full!=null && full.getWidth()>jpegSizes.get(0).getWidth() && !jpegSizes.contains(full)) {
              sizes.add(full); names.add("Uji JPEG vendor  ·  "+mp(full)+"  ·  "+full);
-@@ -280,2 +301,3 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
+         }
+         choose("Resolusi • mode uji bisa ditolak HAL",names,i -> {
+@@ -271,18 +293,43 @@
+         return b.build();
+     }
+     private int angle(){ return (chars.get(SENSOR_ORIENTATION)+(chars.get(LENS_FACING)==LENS_FACING_FRONT?-rotation:rotation)+360)%360; }
++    private boolean frontFullSizeTrial() {
++        return experimental && !raw && id.equals("1") && output.equals(new Size(5184,3880));
++    }
+     private void update() {
+         refresh(); if(session==null)return;
++        if (frontFullSizeTrial()) {
++            status.setText("Uji selfie 20 MP • pratinjau dijeda");
++            return;
++        }
+         try { session.setRepeatingRequest(request(false),null,ui);status.setText(output+"  •  "+(experimental?"Uji vendor":"Siap")); }
+         catch(Exception e){failed("Pengaturan ditolak");}
+     }
+     private void close() {
          ++generation;ui.removeCallbacks(timeout);
 +        openWanted=false; CameraHandoff.cancel(tryOpen); ui.removeCallbacks(handoffTimeout);
          if (session!=null) session.close(); session=null;
-@@ -285,2 +307,19 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
+         if (device!=null) device.close(); device=null;
+         if (rawImage!=null) rawImage.close();rawImage=null;rawResult=null;
+         if (reader!=null) reader.close();reader=null;busy=false;
      }
 +    private void showMismatchDialog(String message) {
 +        if (!active || isFinishing() || isDestroyed()) return;
@@ -267,7 +299,11 @@ index 4d1eae4..73fdc57 100644
 +        if (dialog != null && dialog.isShowing()) dialog.dismiss();
 +    }
      private void failed(String text) {
-@@ -294,3 +334,9 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
+         last="ID "+id+" • "+output+" + "+viewSize+" • "+text;
+         Size next=fallbackSize(); close();
+@@ -292,45 +339,86 @@
+         }
+         else {refresh();status.setText(text+" • ketuk Reset");}
      }
 -    private void reopen(){close();retries=0;refresh();int token=generation;ui.postDelayed(()->{if(token==generation)open();},350);}
 +    private void reopen(){
@@ -278,7 +314,7 @@ index 4d1eae4..73fdc57 100644
 +        CameraHandoff.awaitIdle(tryOpen);
 +    }
      @SuppressWarnings("MissingPermission")
-@@ -298,8 +344,18 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
+     private void open() {
          if(!active||!ready||device!=null||chars==null)return;
 +        if (!CameraHandoff.isIdle()) { reopen(); return; }
          int token=generation;status.setText("Membuka "+labels.get(id)+"…");
@@ -300,24 +336,83 @@ index 4d1eae4..73fdc57 100644
 +                    close(); openWanted=true; ui.postDelayed(handoffTimeout,8000);
 +                    CameraHandoff.awaitIdle(tryOpen);
                  }else failed("Kamera ditolak: "+code);
-@@ -307,2 +363,4 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
+             }
              public void onOpened(CameraDevice c){
 +                Log.d("SuryaPro","opened token "+token+" gen "+generation);
 +                CameraHandoff.opened(c,open);
                  if(token!=generation){c.close();return;}device=c;
-@@ -317,3 +375,3 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
+                 try {
+                     reader=ImageReader.newInstance(output.getWidth(),output.getHeight(),raw?ImageFormat.RAW_SENSOR:ImageFormat.JPEG,2);
+                     reader.setOnImageAvailableListener(r->{if(token==generation && r==reader)receive(r);},ui);
+-                    c.createCaptureSession(Arrays.asList(preview.getHolder().getSurface(),reader.getSurface()),new CameraCaptureSession.StateCallback(){
+-                        public void onConfigured(CameraCaptureSession s){if(token!=generation){s.close();return;}session=s;update();}
+-                        public void onConfigureFailed(CameraCaptureSession s){if(token==generation)failed("Ukuran tidak didukung");}
++                    List<Surface> outputs=new ArrayList<>();
++                    boolean singleStill=frontFullSizeTrial();
++                    if (!singleStill) outputs.add(preview.getHolder().getSurface());
++                    outputs.add(reader.getSurface());
++                    Log.i("SuryaPro","configure id="+id+" target="+output+" preview="+!singleStill);
++                    c.createCaptureSession(outputs,new CameraCaptureSession.StateCallback(){
++                        public void onConfigured(CameraCaptureSession s){
++                            Log.i("SuryaPro","configured id="+id+" target="+output+" preview="+!singleStill);
++                            if(token!=generation){s.close();return;}session=s;update();
++                        }
++                        public void onConfigureFailed(CameraCaptureSession s){
++                            Log.e("SuryaPro","configure_failed id="+id+" target="+output+" preview="+!singleStill);
++                            if(token==generation)failed("HAL gagal konfigurasi "+output);
++                        }
+                     },ui);
+                 }catch(Exception e){failed("Sesi ditolak");}
              }
 -        },ui);}catch(Exception e){failed("Kamera tidak tersedia");}
 +        },ui);}catch(Exception e){ Log.e("SuryaPro","Open",e); CameraHandoff.openFailed(open); failed("Kamera tidak tersedia"); }
      }
-@@ -385,5 +443,3 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
+     private int shotAngle;
+     private void capture(){
+         if(session==null||busy)return;busy=true;refresh();status.setText("Memotret…");
+-        int token=generation;shotAngle=angle();ui.postDelayed(timeout,12000);
++        int token=generation;shotAngle=angle();captureStarted=false;imageReceived=false;ui.postDelayed(timeout,12000);
++        Log.i("SuryaPro","capture id="+id+" target="+output+" singleStill="+frontFullSizeTrial());
+         try { session.capture(request(true),new CameraCaptureSession.CaptureCallback(){
++            @Override public void onCaptureStarted(CameraCaptureSession s,CaptureRequest req,long timestamp,long frameNumber){
++                if(token==generation){captureStarted=true;Log.i("SuryaPro","capture_started frame="+frameNumber);}
++            }
+             @Override public void onCaptureCompleted(CameraCaptureSession s,CaptureRequest req,TotalCaptureResult result){
++                Log.i("SuryaPro","capture_completed");
+                 if(token==generation&&raw&&busy){rawResult=result;saveRaw();}
+             }
+-            @Override public void onCaptureFailed(CameraCaptureSession s,CaptureRequest req,CaptureFailure failure){if(token==generation)failed("Gagal memotret");}
+-        },ui);}catch(Exception e){failed("Permintaan ditolak");}
++            @Override public void onCaptureFailed(CameraCaptureSession s,CaptureRequest req,CaptureFailure failure){
++                Log.e("SuryaPro","capture_failed reason="+failure.getReason()+" image="+failure.wasImageCaptured());
++                if(token==generation)failed("HAL capture gagal: "+failure.getReason());
++            }
++            @Override public void onCaptureSequenceAborted(CameraCaptureSession s,int sequenceId){
++                Log.e("SuryaPro","capture_sequence_aborted id="+sequenceId);
++            }
++        },ui);}catch(Exception e){Log.e("SuryaPro","Capture",e);failed("Permintaan ditolak");}
+     }
+     private void receive(ImageReader r){
+         try {
+             Image image=r.acquireNextImage();if(image==null)return;
++            imageReceived=true;Log.i("SuryaPro","image_received "+image.getWidth()+"x"+image.getHeight());
+             if(!busy){image.close();return;}
+             if(raw){rawImage=image;saveRaw();return;}
+             try(image){java.nio.ByteBuffer data=image.getPlanes()[0].getBuffer();byte[] jpeg=new byte[data.remaining()];data.get(jpeg);
+@@ -383,9 +471,7 @@
+                         last+="\nFoto berikutnya: JPEG "+next;
+                         setFormat(next,false,false);
                      }
 -                    if(active && !isFinishing()) new AlertDialog.Builder(this)
 -                        .setTitle("Resolusi tidak sesuai").setMessage(last)
 -                        .setPositiveButton("OK",null).show();
 +                    showMismatchDialog(last);
                  } else {
-@@ -399,4 +455,4 @@ public final class SuryaProActivity extends Activity implements SurfaceHolder.Ca
+                     Toast.makeText(this,message,Toast.LENGTH_SHORT).show();
+                     if(owner!=null)reopen();
+@@ -397,6 +483,6 @@
+     @Override public void surfaceChanged(SurfaceHolder h,int f,int w,int height){}
+     @Override public void surfaceDestroyed(SurfaceHolder h){ready=false;close();}
      @Override protected void onResume(){super.onResume();active=true;orientation.enable();if(chars!=null)reopen();}
 -    @Override protected void onPause(){active=false;orientation.disable();close();super.onPause();}
 -    @Override protected void onDestroy(){io.shutdown();super.onDestroy();}
