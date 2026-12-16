@@ -102,13 +102,25 @@ int main() {
 
     def test_aperture_test_option_uses_vendor_full_size_only(self):
         patch = (HERE / "aperture-handoff.diff").read_text()
-        self.assertIn("versionCode = 9", patch)
+        self.assertIn("versionCode = 10", patch)
         self.assertIn('id.equals("1") && full!=null && full.getWidth()==5184 && full.getHeight()==3880', patch)
         self.assertIn("Uji selfie vendor 20 MP", patch)
         self.assertIn("frontFullSizeTrial()", patch)
-        self.assertIn("pratinjau dijeda", patch)
+        self.assertIn("outputs.add(preview.getHolder().getSurface())", patch)
+        self.assertIn("preview=true twoStreamTrial=", patch)
+        self.assertIn("jpegOnlyTarget=true", patch)
+        self.assertIn("pratinjau aktif", patch)
+        self.assertNotIn("pratinjau dijeda", patch)
         self.assertIn("capture_failed reason=", patch)
+        build_script = (HERE / "build-platform.sh").read_text()
+        patch_list = re.search(r"^patches=\((.*)\)$", build_script, re.M)
+        self.assertIsNotNone(patch_list)
+        self.assertNotIn("experimental-jpeg-buffer.diff", patch_list.group(1))
+        self.assertIn("guard-raw.diff", patch_list.group(1))
+        self.assertIn("HAL-reported JPEG clamp", build_script)
         self.assertIn("Timeout HAL • start=", patch)
+        base_patch = (HERE.parent.parent / "Aperture-Surya-T2.patch").read_text()
+        self.assertIn("b.addTarget(still?reader.getSurface():preview.getHolder().getSurface())", base_patch)
         self.assertIn("experimental-surya-selfie-jpeg.diff", (HERE / "SELFIE_20MP_TEST.md").read_text())
 
 

@@ -6,8 +6,8 @@ index 44d4ca8..f75c83e 100644
          targetSdk = 35
 -        versionCode = 2
 -        versionName = "1.1-test2"
-+        versionCode = 9
-+        versionName = "1.4-test-selfie20mp-r2"
++        versionCode = 10
++        versionName = "1.5-test-selfie20mp-two-stream"
      }
 diff --git a/app/src/main/java/org/lineageos/aperture/CameraActivity.kt b/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
 index 3a583a7..bce0006 100644
@@ -266,11 +266,11 @@ diff --git a/app/src/main/java/org/lineageos/aperture/SuryaProActivity.java b/ap
 +    }
      private void update() {
          refresh(); if(session==null)return;
-+        if (frontFullSizeTrial()) {
-+            status.setText("Uji selfie 20 MP • pratinjau dijeda");
-+            return;
++        try {
++            session.setRepeatingRequest(request(false),null,ui);
++            status.setText(frontFullSizeTrial() ? "Uji jalur selfie 20 MP • pratinjau aktif" :
++                    output+"  •  "+(experimental?"Uji vendor":"Siap"));
 +        }
-         try { session.setRepeatingRequest(request(false),null,ui);status.setText(output+"  •  "+(experimental?"Uji vendor":"Siap")); }
          catch(Exception e){failed("Pengaturan ditolak");}
      }
      private void close() {
@@ -348,17 +348,17 @@ diff --git a/app/src/main/java/org/lineageos/aperture/SuryaProActivity.java b/ap
 -                        public void onConfigured(CameraCaptureSession s){if(token!=generation){s.close();return;}session=s;update();}
 -                        public void onConfigureFailed(CameraCaptureSession s){if(token==generation)failed("Ukuran tidak didukung");}
 +                    List<Surface> outputs=new ArrayList<>();
-+                    boolean singleStill=frontFullSizeTrial();
-+                    if (!singleStill) outputs.add(preview.getHolder().getSurface());
++                    boolean twoStreamTrial=frontFullSizeTrial();
++                    outputs.add(preview.getHolder().getSurface());
 +                    outputs.add(reader.getSurface());
-+                    Log.i("SuryaPro","configure id="+id+" target="+output+" preview="+!singleStill);
++                    Log.i("SuryaPro","configure id="+id+" target="+output+" preview=true twoStreamTrial="+twoStreamTrial);
 +                    c.createCaptureSession(outputs,new CameraCaptureSession.StateCallback(){
 +                        public void onConfigured(CameraCaptureSession s){
-+                            Log.i("SuryaPro","configured id="+id+" target="+output+" preview="+!singleStill);
++                            Log.i("SuryaPro","configured id="+id+" target="+output+" preview=true twoStreamTrial="+twoStreamTrial);
 +                            if(token!=generation){s.close();return;}session=s;update();
 +                        }
 +                        public void onConfigureFailed(CameraCaptureSession s){
-+                            Log.e("SuryaPro","configure_failed id="+id+" target="+output+" preview="+!singleStill);
++                            Log.e("SuryaPro","configure_failed id="+id+" target="+output+" preview=true twoStreamTrial="+twoStreamTrial);
 +                            if(token==generation)failed("HAL gagal konfigurasi "+output);
 +                        }
                      },ui);
@@ -372,7 +372,7 @@ diff --git a/app/src/main/java/org/lineageos/aperture/SuryaProActivity.java b/ap
          if(session==null||busy)return;busy=true;refresh();status.setText("Memotret…");
 -        int token=generation;shotAngle=angle();ui.postDelayed(timeout,12000);
 +        int token=generation;shotAngle=angle();captureStarted=false;imageReceived=false;ui.postDelayed(timeout,12000);
-+        Log.i("SuryaPro","capture id="+id+" target="+output+" singleStill="+frontFullSizeTrial());
++        Log.i("SuryaPro","capture id="+id+" target="+output+" twoStreamTrial="+frontFullSizeTrial()+" jpegOnlyTarget=true");
          try { session.capture(request(true),new CameraCaptureSession.CaptureCallback(){
 +            @Override public void onCaptureStarted(CameraCaptureSession s,CaptureRequest req,long timestamp,long frameNumber){
 +                if(token==generation){captureStarted=true;Log.i("SuryaPro","capture_started frame="+frameNumber);}

@@ -2,14 +2,13 @@ diff --git a/services/camera/libcameraservice/api2/CameraDeviceClient.cpp b/serv
 index a2ca3be..3876e66 100644
 --- a/services/camera/libcameraservice/api2/CameraDeviceClient.cpp
 +++ b/services/camera/libcameraservice/api2/CameraDeviceClient.cpp
-@@ -206,6 +206,14 @@ status_t CameraDeviceClient::initializeImpl(TProviderPtr providerPtr,
+@@ -206,6 +206,13 @@ status_t CameraDeviceClient::initializeImpl(TProviderPtr providerPtr,
          return res;
      }
      mDevice->setPrivilegedClient(mPrivilegedClient);
 +    // This is not privileged-client status. Restrict the buffer experiment to
 +    // the isolated test package and the exact observed device revision.
-+    mDevice->setSuryaJpegBufferTrial(!mPrivilegedClient &&
-+            (mCameraIdStr == "0" || mCameraIdStr == "1") &&
++    mDevice->setSuryaJpegBufferTrial(!mPrivilegedClient && mCameraIdStr == "0" &&
 +            getPackageName() == "id.surya.aperture.test2" &&
 +            android::base::GetProperty("ro.product.device", "") == "surya" &&
 +            android::base::GetProperty("ro.vendor.build.version.incremental", "") ==
@@ -38,7 +37,7 @@ diff --git a/services/camera/libcameraservice/device3/Camera3Device.cpp b/servic
 index 712f690..e44d89d 100644
 --- a/services/camera/libcameraservice/device3/Camera3Device.cpp
 +++ b/services/camera/libcameraservice/device3/Camera3Device.cpp
-@@ -467,7 +467,28 @@ ssize_t Camera3Device::getJpegBufferSize(const CameraMetadata &info, uint32_t wi
+@@ -467,7 +467,21 @@ ssize_t Camera3Device::getJpegBufferSize(const CameraMetadata &info, uint32_t wi
              (chosenMaxJpegResolution.width * chosenMaxJpegResolution.height);
      ssize_t jpegBufferSize = scaleFactor * (maxJpegBufferSize - kMinJpegBufferSize) +
              kMinJpegBufferSize;
@@ -47,20 +46,13 @@ index 712f690..e44d89d 100644
 +    // the vendor aggregator later attempted to map 191867904 bytes. Whether
 +    // they are the same buffer is unproven. Restrict this experiment narrowly.
 +    constexpr ssize_t kSuryaRearTrialBufferCeiling = 192 * 1024 * 1024;
-+    constexpr ssize_t kSuryaFrontTrialBufferCeiling = 64 * 1024 * 1024;
 +    const bool suryaRearBufferTrial = mSuryaJpegBufferTrial && mId == "0" &&
 +            width == 9248 && height == 6944 && !useMaxSensorPixelModeThreshold &&
 +            maxDefaultJpegResolution.width == 4624 && maxDefaultJpegResolution.height == 3472 &&
 +            maxJpegBufferSize == 48163592 && jpegBufferSize <= kSuryaRearTrialBufferCeiling;
-+    // Device log: camera 1's 5184x3880 JPEG stream was accepted, but this
-+    // framework calculation was clamped at the reported 15,085,448-byte
-+    // maximum; capture metadata completed without an ImageReader image. Permit
-+    // only the exact vendor size/stock metadata tuple, with a 64 MiB hard cap.
-+    const bool suryaFrontBufferTrial = mSuryaJpegBufferTrial && mId == "1" &&
-+            width == 5184 && height == 3880 && !useMaxSensorPixelModeThreshold &&
-+            maxDefaultJpegResolution.width == 2592 && maxDefaultJpegResolution.height == 1940 &&
-+            maxJpegBufferSize == 15085448 && jpegBufferSize <= kSuryaFrontTrialBufferCeiling;
-+    const bool suryaBufferTrial = suryaRearBufferTrial || suryaFrontBufferTrial;
++    // The front 5184x3880 buffer enlargement was withdrawn after three user-
++    // reported freezes. Keep camera 1 subject to the HAL-reported max JPEG size.
++    const bool suryaBufferTrial = suryaRearBufferTrial;
 +    if (suryaBufferTrial && !mPrivilegedClient && jpegBufferSize > maxJpegBufferSize) {
 +        ALOGI("Surya test: using bounded full-size JPEG buffer %zd", jpegBufferSize);
 +    }

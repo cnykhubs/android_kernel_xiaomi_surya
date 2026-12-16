@@ -49,30 +49,23 @@ exercise this Xiaomi vendor-only 20 MP entry. The previous request for
 being rounded or otherwise reconfigured; this dump alone cannot distinguish
 which stage changed the size.
 
-A narrowly gated test should target only camera ID 1, the isolated test client,
-the exact Surya/vendor build, JPEG/BLOB `5184 x 3880`, and a matching Camera2
-stream-rounding bypass. It must also record the size actually delivered by the
-HAL and inspect the saved JPEG dimensions. Do not globally add 5184 x 3880 to
+The subsequent r2 run did configure camera 1 at JPEG/BLOB `5184 x 3880` with
+preview omitted after a narrow CameraService rounding bypass. Camera2 reported
+capture-start and capture-completed, but the app received no JPEG callback. A
+later buffer-enlargement attempt was followed by three user-reported freezes;
+that exception is withdrawn and must not be repeated. This means the original
+metadata mismatch is real, but bypassing the rounding and enlarging the output
+buffer did not produce a defensible repair. Do not globally add 5184 x 3880 to
 the standard public stream list or treat the vendor tuple as proof of stable
-capture. The v3 changes documented in this repository are gated to camera ID 0
-for their JPEG experiment; still, the current dump is v3-active and cannot
-serve as a clean stock baseline.
+capture. This dump is v3-active and cannot serve as a clean stock baseline.
 
 ## Is a stock comparator required now?
 
-No additional log is needed to establish the key discrepancy or to identify a
-narrow camera-ID-1 experiment: the existing dump already provides both
-standard and Xiaomi-specific stream lists. A stock comparator is needed only
-before claiming that the same vendor metadata and framework behavior are
-present with the module disabled, or before attributing the downgrade to stock
-CameraService rather than to the v3-active setup.
-
-If that attribution is required, the missing comparator is **not another
-unfiltered logcat**. It is a stock-boot `dumpsys media.camera` for camera ID 1
-with the same static fields (active/pixel array, standard capabilities and
-stream configurations, Xiaomi scaler and limit-stream configurations), plus
-one controlled front JPEG attempt that records requested size, configured
-Camera3 stream size, capture result/buffer dimensions, and the resulting JPEG
-width/height. Keep the v3 overlay disabled and reboot to stock before collecting
-that comparison. Until such a test, classify the private 20 MP route as
-advertised by vendor metadata but unvalidated at runtime.
+The existing dump establishes the metadata discrepancy; it does not prove the
+HAL path works. No further device trial is requested: the attempted 20 MP path
+has already failed repeatedly, and the user explicitly rejected another
+repetition. If diagnostics from an already-recorded failure are available,
+the useful evidence is Camera3's per-frame output-buffer status/error and the
+matching CHI/CamX frame logs plus provider liveness. Until the failure stage is
+localized, classify the private 20 MP route as advertised by vendor metadata
+but not successfully captured.

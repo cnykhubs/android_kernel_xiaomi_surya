@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Host-only regression for an experimental buffer-size predicate."""
+"""Host-only regression: rear-only buffer trial, with front JPEG clamp retained."""
 import hashlib
 import os
 import re
@@ -35,6 +35,8 @@ class JpegBuffer(unittest.TestCase):
             client_expr = re.search(r'setSuryaJpegBufferTrial\((.*?)\);', client, re.S).group(1)
             trial_expr = re.search(r'    const bool suryaRearBufferTrial = .*?    const bool suryaBufferTrial = .*?;', device, re.S).group(0)
             self.assertIn('!mPrivilegedClient && !suryaBufferTrial && jpegBufferSize > maxJpegBufferSize', device)
+            self.assertNotIn('suryaFrontBufferTrial', device)
+            self.assertIn('front 5184x3880 buffer enlargement was withdrawn', device)
             code = r'''
 #include <cassert>
 #include <string>
@@ -49,7 +51,6 @@ string getPackageName() { return packageName; }
 bool mPrivilegedClient=false, mSuryaJpegBufferTrial=true;
 struct Size { int width, height; } maxDefaultJpegResolution{4624,3472};
 constexpr ssize_t kSuryaRearTrialBufferCeiling=192*1024*1024;
-constexpr ssize_t kSuryaFrontTrialBufferCeiling=64*1024*1024;
 bool client() { return @CLIENT@; }
 ssize_t buffer(unsigned width, unsigned height, bool useMaxSensorPixelModeThreshold,
                ssize_t maxJpegBufferSize, ssize_t jpegBufferSize) {
@@ -60,7 +61,7 @@ ssize_t buffer(unsigned width, unsigned height, bool useMaxSensorPixelModeThresh
 }
 int main() {
   assert(client()); packageName="org.lineageos.aperture"; assert(!client()); packageName="id.surya.aperture.test2";
-  mCameraIdStr="1"; assert(client()); mCameraIdStr="21"; assert(!client()); mCameraIdStr="0";
+  mCameraIdStr="1"; assert(!client()); mCameraIdStr="21"; assert(!client()); mCameraIdStr="0";
   android::base::device="other"; assert(!client()); android::base::device="surya";
   android::base::version="other"; assert(!client()); android::base::version="df90a68016";
   mPrivilegedClient=true; assert(!client()); mPrivilegedClient=false;
@@ -76,10 +77,10 @@ int main() {
   assert(buffer(9248,6944,false,max-1,calc)==max-1);
   assert(buffer(9248,6944,false,max,kSuryaRearTrialBufferCeiling+1)==max);
   assert(buffer(9248,6944,false,max,100)==100);
-  // Front trial is restricted to the 5 MP standard JPEG metadata and 20 MP vendor BLOB.
+  // Camera 1's 20 MP path must retain the framework clamp after three reported freezes.
   mId="1"; maxDefaultJpegResolution={2592,1940};
   max=15085448; calc=59555336;
-  assert(buffer(5184,3880,false,max,calc)==calc);
+  assert(buffer(5184,3880,false,max,calc)==max);
   mSuryaJpegBufferTrial=false; assert(buffer(5184,3880,false,max,calc)==max); mSuryaJpegBufferTrial=true;
   mId="0"; assert(buffer(5184,3880,false,max,calc)==max); mId="1";
   assert(buffer(5183,3880,false,max,calc)==max); assert(buffer(5184,3879,false,max,calc)==max);
@@ -88,7 +89,6 @@ int main() {
   maxDefaultJpegResolution.width=2592; maxDefaultJpegResolution.height=1930;
   assert(buffer(5184,3880,false,max,calc)==max); maxDefaultJpegResolution.height=1940;
   assert(buffer(5184,3880,false,max-1,calc)==max-1);
-  assert(buffer(5184,3880,false,max,kSuryaFrontTrialBufferCeiling+1)==max);
   assert(buffer(5184,3880,false,max,100)==100);
   mPrivilegedClient=true; assert(buffer(5184,3880,false,max,calc)==calc);
   max=48163592; calc=191867904; maxDefaultJpegResolution={4624,3472};
