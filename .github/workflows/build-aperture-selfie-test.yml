@@ -7,7 +7,7 @@ on:
         required: true
         type: string
   workflow_run:
-    workflows: [Surya cameraserver preflight and conditional Soong build]
+    workflows: [Surya cameraserver platform build]
     types: [completed]
 permissions:
   contents: read
