@@ -194,8 +194,8 @@ jobs:
           else
             test/camera/build-platform.sh "$RUNNER_TEMP/android" "$RUNNER_TEMP/comparison" 2>&1 | tee "$RUNNER_TEMP/soong.log"
           fi
-      - name: Package one-boot trial only after stock comparison
-        if: ${{ false }} # Do not release a module until HAL/device risks are reviewed.
+      - name: Package gated one-boot device-test candidate after static stock comparison
+        if: success()
         run: python3 test/camera/package.py "$RUNNER_TEMP/comparison"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -205,8 +205,11 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: success()
         with:
-          name: UNVERIFIED-CameraService-build-only-DO-NOT-FLASH
+          name: Surya-selfie-20MP-oneboot-TEST-ONLY
           path: |
-            ${{ runner.temp }}/comparison/patched
+            ${{ runner.temp }}/comparison/Surya-CameraService-OneBoot.zip
             ${{ runner.temp }}/comparison/comparison.json
+            test/camera/aperture-handoff.diff
+            test/camera/SELFIE_20MP_TEST.md
+            test/camera/SELFIE_20MP_DUMPSYS_AUDIT.md
           if-no-files-found: error

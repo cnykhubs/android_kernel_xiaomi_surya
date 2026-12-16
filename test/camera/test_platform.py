@@ -42,7 +42,7 @@ class PlatformChecks(unittest.TestCase):
         stock = dict(needed=['liba.so'], imports=['FUNC GLOBAL f@V1'], sha256='stock')
         candidate = dict(stock, sha256='candidate')
         marker = (b'Rejecting unstable surya QCFA'
-                  b'Surya test: passing full-size JPEG surface without rounding')
+                  b'Surya test: passing exact vendor-listed full-size JPEG without rounding')
         elf_check.validate_patched(stock, candidate, marker)
         with self.assertRaisesRegex(ValueError, 'matches stock'):
             elf_check.validate_patched(stock, stock, marker)

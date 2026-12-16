@@ -57,8 +57,8 @@ def validate_patched(stock, candidate, binary, baseline=None):
             raise ValueError('Patch did not change the binary')
     if b'Rejecting unstable surya QCFA' not in binary:
         raise ValueError('RAW guard marker missing from patched executable')
-    if b'Surya test: passing full-size JPEG surface without rounding' not in binary:
-        raise ValueError('Experimental JPEG marker missing from patched executable')
+    if b'Surya test: passing exact vendor-listed full-size JPEG without rounding' not in binary:
+        raise ValueError('Experimental selfie JPEG marker missing from patched executable')
 
 
 def reference():

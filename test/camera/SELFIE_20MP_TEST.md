@@ -32,21 +32,25 @@ module is camera-0-only; this is a separate camera-1-scoped experiment.
 
 ## Validation and safety limits
 
-The host checks are not a CameraService build or device capture. Before any
-device test, build CameraService from the pinned source, compare its ELF with
-the stock executable, and package it only in a separately gated one-boot test
-module. Do not replace the active v3 module in place, combine modules, or
-install a persistent kernel for this camera test. Disable v3 and reboot to the
-stock camera server first; keep a reliable safe-mode/rollback route.
+Host checks are not a CameraService build or device capture. The CI workflow
+produces a test-only, one-boot KernelSU ZIP only after building the pinned
+CameraService, comparing its ELF against stock, and checking the embedded
+payload. The ZIP is tightly gated to the matching Surya ROM, stock cameraserver
+and camera override file, enforcing SELinux, early KernelSU, and no armed QCFA
+module; it is a rollback-oriented experiment, not a supported fix. The app
+selection change remains `aperture-handoff.diff`; it is source patch material,
+not an APK.
 
-If a separately reviewed test module is produced, capture one front JPEG and
-record all of the following: requested ImageReader size, CameraService's
-configured stream size, HAL configure/capture result, buffer dimensions, JPEG
-SOF dimensions, provider/camera-service liveness, and logs through clean
-camera close. A successful vendor metadata entry alone is not a successful
-capture. Stop immediately on provider death, camera ID loss, or failed
-rollback. Do not claim the mode is fixed unless the saved JPEG is actually
-5184 x 3880 and repeated capture/close cycles are stable.
+Before any device test, disable v3 and reboot to the stock camera server; do
+not replace v3 in place, combine modules, or install a persistent kernel. Keep
+a reliable safe-mode/rollback route. Capture one front JPEG and record all of
+the following: requested ImageReader size, CameraService's configured stream
+size, HAL configure/capture result, buffer dimensions, JPEG SOF dimensions,
+provider/camera-service liveness, and logs through clean camera close. A
+successful vendor metadata entry alone is not a successful capture. Stop
+immediately on provider death, camera ID loss, or failed rollback. Do not claim
+the mode is fixed unless the saved JPEG is actually 5184 x 3880 and repeated
+capture/close cycles are stable.
 
 ## Stock comparison
 
