@@ -1,0 +1,98 @@
+name: Build Surya selfie test APK and bundle
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/build-aperture-selfie-test.yml'
+      - 'Aperture-Surya-T2.patch'
+      - 'test/camera/aperture-handoff.diff'
+      - 'test/camera/SELFIE_20MP_TEST.md'
+      - 'test/camera/SELFIE_20MP_DUMPSYS_AUDIT.md'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  apk:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            Aperture-Surya-T2.patch
+            test/camera/aperture-handoff.diff
+            test/camera/SELFIE_20MP_TEST.md
+            test/camera/SELFIE_20MP_DUMPSYS_AUDIT.md
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Download the statically checked one-boot module
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: Surya-selfie-20MP-oneboot-TEST-ONLY
+          run-id: 49702421179
+          github-token: ${{ github.token }}
+          path: bundle
+      - name: Pin Aperture source and apply the two Surya test patches
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/aperture"
+          git init -q "$src"
+          git -C "$src" remote add origin https://github.com/LineageOS/android_packages_apps_Aperture.git
+          git -C "$src" fetch -q --depth=1 origin 214dc525c0eb6fd14351bef199d1df33192cc565
+          git -C "$src" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$src" rev-parse HEAD)" = 214dc525c0eb6fd14351bef199d1df33192cc565
+          git -C "$src" apply --check "$GITHUB_WORKSPACE/Aperture-Surya-T2.patch"
+          git -C "$src" apply "$GITHUB_WORKSPACE/Aperture-Surya-T2.patch"
+          git -C "$src" apply --check "$GITHUB_WORKSPACE/test/camera/aperture-handoff.diff"
+          git -C "$src" apply "$GITHUB_WORKSPACE/test/camera/aperture-handoff.diff"
+          echo "Aperture source commit: $(git -C "$src" rev-parse HEAD)"
+          echo 'Both test patches applied in order.'
+      - name: Build and sign the isolated test APK
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/aperture"
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          test -n "$sdk"
+          packages=()
+          [[ -d "$sdk/platforms/android-35" ]] || packages+=('platforms;android-35')
+          [[ -x "$sdk/build-tools/35.0.0/zipalign" ]] || packages+=('build-tools;35.0.0')
+          if (( ${#packages[@]} )); then
+            yes | "$sdk/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
+            "$sdk/cmdline-tools/latest/bin/sdkmanager" "${packages[@]}"
+          fi
+          cd "$src"
+          ./gradlew --no-daemon --stacktrace app:assembleRelease
+          mapfile -t apks < <(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' -print)
+          test "${#apks[@]}" -eq 1
+          build_tools="$sdk/build-tools/35.0.0"
+          mapfile -t modules < <(find "$RUNNER_TEMP/candidate-input" -type f -name 'Surya-CameraService-OneBoot.zip' -print)
+          test "${#modules[@]}" -eq 1
+          mkdir -p "$GITHUB_WORKSPACE/bundle"
+          cp "${modules[0]}" "$GITHUB_WORKSPACE/bundle/Surya-CameraService-OneBoot.zip"
+          "$build_tools/zipalign" -p -f 4 "${apks[0]}" "$RUNNER_TEMP/aperture-aligned.apk"
+          key="$RUNNER_TEMP/surya-aperture-test.jks"
+          keytool -genkeypair -noprompt -keystore "$key" -storepass android -keypass android \
+            -alias surya-test-only -dname 'CN=Surya Test Only,O=Android,C=ID' \
+            -keyalg RSA -keysize 2048 -validity 3650
+          "$build_tools/apksigner" sign --ks "$key" --ks-pass pass:android --key-pass pass:android \
+            --ks-key-alias surya-test-only --out "$GITHUB_WORKSPACE/bundle/Surya-Aperture-selfie20MP-TEST-ONLY.apk" \
+            "$RUNNER_TEMP/aperture-aligned.apk"
+          "$build_tools/apksigner" verify --verbose "$GITHUB_WORKSPACE/bundle/Surya-Aperture-selfie20MP-TEST-ONLY.apk"
+          "$build_tools/aapt" dump badging "$GITHUB_WORKSPACE/bundle/Surya-Aperture-selfie20MP-TEST-ONLY.apk" \
+            | grep -F "package: name='id.surya.aperture.test2' versionCode='8' versionName='1.4-test-selfie20mp-r1'"
+          cp "$GITHUB_WORKSPACE/test/camera/aperture-handoff.diff" "$GITHUB_WORKSPACE/bundle/"
+          cp "$GITHUB_WORKSPACE/test/camera/SELFIE_20MP_TEST.md" "$GITHUB_WORKSPACE/bundle/"
+          cp "$GITHUB_WORKSPACE/test/camera/SELFIE_20MP_DUMPSYS_AUDIT.md" "$GITHUB_WORKSPACE/bundle/"
+          printf 'APK SHA-256: ' >> "$GITHUB_STEP_SUMMARY"
+          sha256sum "$GITHUB_WORKSPACE/bundle/Surya-Aperture-selfie20MP-TEST-ONLY.apk" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Module ZIP SHA-256: ' >> "$GITHUB_STEP_SUMMARY"
+          sha256sum "$GITHUB_WORKSPACE/bundle/Surya-CameraService-OneBoot.zip" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: success()
+        with:
+          name: Surya-selfie-20MP-APK-and-module-TEST-ONLY
+          path: ${{ runner.temp }}/candidate-input/
+          if-no-files-found: error
