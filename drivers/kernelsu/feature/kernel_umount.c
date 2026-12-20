@@ -9,6 +9,9 @@
 #include <linux/path.h>
 #include <linux/printk.h>
 #include <linux/types.h>
+#ifdef CONFIG_KSU_SUSFS_TRY_UMOUNT
+#include <linux/susfs.h>
+#endif
 #ifndef KSU_HAS_PATH_UMOUNT
 #include <linux/syscalls.h>
 #endif
@@ -79,32 +82,49 @@ static void ksu_sys_umount(const char *mnt, int flags)
 
 #endif
 
+#ifdef CONFIG_KSU_SUSFS_TRY_UMOUNT
+void ksu_try_umount(const char *mnt, bool check_mnt, int flags, uid_t uid)
+#else
 static void try_umount(const char *mnt, int flags)
+#endif
 {
+#ifndef CONFIG_KSU_SUSFS_TRY_UMOUNT
+	bool check_mnt = true;
+#endif
 	struct path path;
 	int err = kern_path(mnt, 0, &path);
-	if (err) {
+	if (err)
 		return;
-	}
 
-	if (path.dentry != path.mnt->mnt_root) {
-		// it is not root mountpoint, maybe umounted by others already.
+	if (check_mnt && path.dentry != path.mnt->mnt_root) {
+		/* It is not a mount root; it may already have been unmounted. */
 		path_put(&path);
 		return;
 	}
-    ksu_umount_mnt(mnt, &path, flags);
+	ksu_umount_mnt(mnt, &path, flags);
 }
+
+#ifdef CONFIG_KSU_SUSFS_TRY_UMOUNT
+static void try_umount(const char *mnt, int flags)
+{
+	ksu_try_umount(mnt, true, flags, 0);
+}
+#endif
 
 struct umount_tw {
 	struct callback_head cb;
+	uid_t uid;
 };
 
 static void umount_tw_func(struct callback_head *cb)
 {
 	struct umount_tw *tw = container_of(cb, struct umount_tw, cb);
 	const struct cred *saved = override_creds(ksu_cred);
+	struct mount_entry *entry;
 
-    struct mount_entry *entry;
+#ifdef CONFIG_KSU_SUSFS_TRY_UMOUNT
+	susfs_try_umount(tw->uid);
+#endif
     down_read(&mount_list_lock);
     list_for_each_entry(entry, &mount_list, list) {
         pr_info("%s: unmounting: %s flags: 0x%x\n", __func__, entry->umountable, entry->flags);
@@ -166,6 +186,7 @@ int ksu_handle_umount(uid_t old_uid, uid_t new_uid)
 		return 0;
 
 	tw->cb.func = umount_tw_func;
+	tw->uid = new_uid;
 
 	int err = task_work_add(current, &tw->cb, TWA_RESUME);
 	if (err) {

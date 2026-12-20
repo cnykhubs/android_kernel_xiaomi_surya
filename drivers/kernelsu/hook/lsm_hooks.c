@@ -10,6 +10,10 @@
 #include "compat/kernel_compat.h"
 #include "setuid_hook.h"
 #include "manager/throne_tracker.h"
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+#include <linux/susfs_def.h>
+#include "selinux/selinux.h"
+#endif
 
 #ifndef KSU_KPROBES_HOOK
 
@@ -103,7 +107,13 @@ static int ksu_task_fix_setuid(struct cred *new, const struct cred *old,
 			       int flags)
 {
 	kuid_t new_uid = new->uid;
-
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+	/* Mark zygote-spawned app credentials so SUS_PATH filtering applies. */
+	if (is_zygote(old) && new_uid.val >= 10000)
+		current->susfs_task_state |= TASK_STRUCT_NON_ROOT_USER_APP_PROC;
+	else if (new_uid.val < 10000)
+		current->susfs_task_state &= ~TASK_STRUCT_NON_ROOT_USER_APP_PROC;
+#endif
 	return ksu_handle_setresuid(old->uid.val, new_uid.val);
 }
 
