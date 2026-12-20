@@ -1039,14 +1039,22 @@ long susfs_handle_prctl(unsigned long cmd, unsigned long arg3,
 	return copy_ret ? -EFAULT : 0;
 }
 
+#ifdef CONFIG_KSU_SUSFS_TRY_UMOUNT
+void susfs_try_umount_all(uid_t uid)
+{
+	susfs_try_umount(uid);
+}
+#endif
+
 /* susfs_init */
-void susfs_init(void) {
+int susfs_init(void) {
 	spin_lock_init(&susfs_spin_lock);
 #ifdef CONFIG_KSU_SUSFS_SPOOF_UNAME
 	spin_lock_init(&susfs_uname_spin_lock);
 	susfs_my_uname_init();
 #endif
 	SUSFS_LOGI("susfs is initialized! version: " SUSFS_VERSION " \n");
+	return 0;
 }
 
 /* No module exit is needed becuase it should never be a loadable kernel module */
