@@ -20,8 +20,10 @@ PATCH_VBMETA_FLAG=0
 
 . tools/ak3-core.sh
 
-# LineageOS surya uses a separate DTB in the v2 boot image. Keep the
-# existing ramdisk and leave the standalone DTBO partition untouched.
+# Surya uses its device DTB in the v2 boot image and a separate DTBO partition.
+# Preserve the ramdisk, then flash the matching Surya DTBO table image.
 split_boot
 [ -s "$SPLITIMG/dtb" ] || abort "Expected a separate DTB in boot. Aborting."
+[ -s "$AKHOME/dtbo.img" ] || abort "Expected a Surya dtbo.img. Aborting."
 flash_boot
+flash_generic dtbo
