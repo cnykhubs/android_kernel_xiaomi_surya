@@ -74,6 +74,7 @@ jobs:
         run: |
           set -euo pipefail
           ccache --zero-stats
+          export KBUILD_COMPILER_STRING="$(aarch64-elf-gcc --version | head -n 1 | sed 's/ (https.*//')"
           # EVA GCC 12 is the default compiler. Use distro Linux-target binutils
           # because EVA's bare-metal ld does not provide the aarch64linux emulation.
           # Keep unrelated legacy warning diagnostics non-fatal with GCC 12.
@@ -106,6 +107,12 @@ jobs:
             exit 1
           fi
           grep -E ' [Tt] kernelsu_init$' out/System.map
+          grep -F 'aarch64-elf-gcc' out/include/generated/compile.h
+          if grep -E '^#define LINUX_COMPILER .*( -W| -I)' out/include/generated/compile.h; then
+            echo 'Compiler flags leaked into LINUX_COMPILER' >&2
+            exit 1
+          fi
+          strings out/arch/arm64/boot/Image | grep -F 'Linux version'
 
       - name: Report compiler cache statistics
         if: always()
