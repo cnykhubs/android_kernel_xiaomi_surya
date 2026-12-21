@@ -1080,6 +1080,9 @@ int dsi_display_set_power(struct drm_connector *connector,
 
 	g_notify_data.data = &event;
 
+	/* Serialize power transitions with sysfs HBM commands. */
+	mutex_lock(&display->display_lock);
+
 	switch (power_mode) {
 	case SDE_MODE_DPMS_LP1:
 		drm_notifier_call_chain(DRM_EARLY_EVENT_BLANK, &g_notify_data);
@@ -1108,6 +1111,7 @@ int dsi_display_set_power(struct drm_connector *connector,
 		drm_notifier_call_chain(DRM_EARLY_EVENT_BLANK, &g_notify_data);
 		rc = dsi_panel_set_nolp(display->panel);
 		drm_notifier_call_chain(DRM_EVENT_BLANK, &g_notify_data);
+		mutex_unlock(&display->display_lock);
 		return rc;
 	}
 
@@ -1119,6 +1123,7 @@ int dsi_display_set_power(struct drm_connector *connector,
 	if (!rc)
 		display->panel->power_mode = power_mode;
 
+	mutex_unlock(&display->display_lock);
 	return rc;
 }
 
@@ -5076,7 +5081,7 @@ static ssize_t sysfs_hbm_write(struct device *dev,
 	    struct device_attribute *attr, const char *buf, size_t count)
 {
 	struct dsi_display *display = dev_get_drvdata(dev);
-	int ret, hbm_mode;
+	int ret, hbm_mode, clk_ret;
 
 	if (!display->panel)
 		return -EINVAL;
@@ -5090,7 +5095,12 @@ static ssize_t sysfs_hbm_write(struct device *dev,
 	mutex_lock(&display->display_lock);
 
 	display->panel->hbm_mode = hbm_mode;
-	if (!dsi_panel_initialized(display->panel))
+	/*
+	 * Keep the requested mode for the next panel enable, but do not send
+	 * commands while the panel is blanked or being powered down.
+	 */
+	if (!dsi_panel_initialized(display->panel) ||
+	    display->panel->power_mode != SDE_MODE_DPMS_ON)
 		goto error;
 
 	ret = dsi_display_clk_ctrl(display->dsi_clk_handle,
@@ -5105,12 +5115,13 @@ static ssize_t sysfs_hbm_write(struct device *dev,
 	if (ret)
 		pr_err("unable to set hbm mode\n");
 
-	ret = dsi_display_clk_ctrl(display->dsi_clk_handle,
+	clk_ret = dsi_display_clk_ctrl(display->dsi_clk_handle,
 			DSI_CORE_CLK, DSI_CLK_OFF);
-	if (ret) {
+	if (clk_ret) {
 		pr_err("[%s] failed to disable DSI core clocks, rc=%d\n",
-		       display->name, ret);
-		goto error;
+		       display->name, clk_ret);
+		if (!ret)
+			ret = clk_ret;
 	}
 
 error:
