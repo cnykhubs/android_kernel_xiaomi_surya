@@ -50,6 +50,9 @@ jobs:
           git clone --depth=1 --branch gcc-new https://github.com/mvaisakh/gcc-arm64.git "$arm64"
           test "$(git -C "$arm64" rev-parse HEAD)" = "$EVA_GCC_ARM64_REV"
           echo "$arm64/bin" >> "$GITHUB_PATH"
+          # GITHUB_PATH affects later steps; export PATH here for this step too.
+          export PATH="$arm64/bin:$PATH"
+          test -x "$arm64/bin/aarch64-elf-gcc"
           aarch64-elf-gcc --version
           echo 'CCACHE_COMPILERCHECK=content' >> "$GITHUB_ENV"
 
