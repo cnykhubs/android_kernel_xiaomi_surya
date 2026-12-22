@@ -31,9 +31,11 @@ extern unsigned int sysctl_sched_cstate_aware;
 extern unsigned int sysctl_sched_wakeup_granularity;
 extern unsigned int sysctl_sched_child_runs_first;
 #ifdef CONFIG_UCLAMP_TASK
+extern int sysctl_sched_uclamp_util_min;
+extern int sysctl_sched_uclamp_util_max;
 extern int sysctl_sched_uclamp_util_min_rt_default;
 #ifdef CONFIG_SYSCTL
-extern int sched_uclamp_rt_handler(struct ctl_table *table, int write,
+extern int sched_uclamp_handler(struct ctl_table *table, int write,
 				   void __user *buffer, size_t *lenp,
 				   loff_t *ppos);
 #endif

@@ -2032,22 +2032,25 @@ static inline unsigned int uclamp_eff_value(struct task_struct *p, int id)
 #ifdef CONFIG_UCLAMP_TASK
 	unsigned int value = id == UCLAMP_MIN ? READ_ONCE(p->uclamp_min) :
 		READ_ONCE(p->uclamp_max);
+	unsigned int min_value = 0;
+	unsigned int max_value = SCHED_CAPACITY_SCALE;
+#ifdef CONFIG_UCLAMP_TASK_GROUP
+	struct task_group *tg = p->sched_task_group;
+#endif
 
 	if (id == UCLAMP_MIN && task_has_rt_policy(p) &&
 	    !READ_ONCE(p->uclamp_min_user_defined))
 		value = READ_ONCE(sysctl_sched_uclamp_util_min_rt_default);
 #ifdef CONFIG_UCLAMP_TASK_GROUP
-	struct task_group *tg = p->sched_task_group;
-	unsigned int min_value = 0;
-	unsigned int max_value = SCHED_CAPACITY_SCALE;
-
 	for (; tg; tg = tg->parent) {
 		min_value = max(min_value, READ_ONCE(tg->uclamp_min));
 		max_value = min(max_value, READ_ONCE(tg->uclamp_max));
 	}
-	value = clamp(value, min_value, max_value);
 #endif
-	return value;
+	value = clamp(value, min_value, max_value);
+	return min(value, id == UCLAMP_MIN ?
+		   READ_ONCE(sysctl_sched_uclamp_util_min) :
+		   READ_ONCE(sysctl_sched_uclamp_util_max));
 #else
 	return id == UCLAMP_MIN ? 0 : SCHED_CAPACITY_SCALE;
 #endif

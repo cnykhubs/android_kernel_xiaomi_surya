@@ -92,6 +92,8 @@ __read_mostly int scheduler_running;
 int sysctl_sched_rt_runtime = 950000;
 
 #ifdef CONFIG_UCLAMP_TASK
+int sysctl_sched_uclamp_util_min = SCHED_CAPACITY_SCALE;
+int sysctl_sched_uclamp_util_max = SCHED_CAPACITY_SCALE;
 int sysctl_sched_uclamp_util_min_rt_default = SCHED_CAPACITY_SCALE;
 static DEFINE_MUTEX(uclamp_mutex);
 #endif
@@ -7659,23 +7661,52 @@ static void uclamp_requeue_task(struct task_struct *p, bool rt_only)
 }
 
 #ifdef CONFIG_SYSCTL
-int sched_uclamp_rt_handler(struct ctl_table *table, int write,
-			     void __user *buffer, size_t *lenp,
-			     loff_t *ppos)
+int sched_uclamp_handler(struct ctl_table *table, int write,
+			 void __user *buffer, size_t *lenp, loff_t *ppos)
 {
 	struct task_struct *g, *p;
-	int old_value, ret;
+	int old_min, old_max, old_rt, ret;
+	bool changed_global = false, changed_rt = false;
 
 	mutex_lock(&uclamp_mutex);
-	old_value = READ_ONCE(sysctl_sched_uclamp_util_min_rt_default);
+	old_min = READ_ONCE(sysctl_sched_uclamp_util_min);
+	old_max = READ_ONCE(sysctl_sched_uclamp_util_max);
+	old_rt = READ_ONCE(sysctl_sched_uclamp_util_min_rt_default);
 	ret = proc_dointvec_minmax(table, write, buffer, lenp, ppos);
-	if (!ret && write && old_value !=
-	    READ_ONCE(sysctl_sched_uclamp_util_min_rt_default)) {
+	if (ret || !write)
+		goto out;
+
+	if (table->data == &sysctl_sched_uclamp_util_min ||
+	    table->data == &sysctl_sched_uclamp_util_max) {
+		unsigned int id = table->data ==
+			&sysctl_sched_uclamp_util_min ? UCLAMP_MIN : UCLAMP_MAX;
+		unsigned int value = id == UCLAMP_MIN ?
+			READ_ONCE(sysctl_sched_uclamp_util_min) :
+			READ_ONCE(sysctl_sched_uclamp_util_max);
+
+		if (READ_ONCE(sysctl_sched_uclamp_util_min) >
+		    READ_ONCE(sysctl_sched_uclamp_util_max)) {
+			WRITE_ONCE(sysctl_sched_uclamp_util_min, old_min);
+			WRITE_ONCE(sysctl_sched_uclamp_util_max, old_max);
+			ret = -EINVAL;
+			goto out;
+		}
+		changed_global = old_min !=
+			READ_ONCE(sysctl_sched_uclamp_util_min) ||
+			old_max != READ_ONCE(sysctl_sched_uclamp_util_max);
+	} else if (table->data ==
+		   &sysctl_sched_uclamp_util_min_rt_default) {
+		changed_rt = old_rt !=
+			READ_ONCE(sysctl_sched_uclamp_util_min_rt_default);
+	}
+
+	if (changed_global || changed_rt) {
 		rcu_read_lock();
 		for_each_process_thread(g, p)
-			uclamp_requeue_task(p, true);
+			uclamp_requeue_task(p, !changed_global);
 		rcu_read_unlock();
 	}
+out:
 	mutex_unlock(&uclamp_mutex);
 	return ret;
 }

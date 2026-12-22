@@ -335,11 +335,12 @@ static int max_wakeup_granularity_ns = NSEC_PER_SEC;	/* 1 second */
 static int min_sched_tunable_scaling = SCHED_TUNABLESCALING_NONE;
 static int max_sched_tunable_scaling = SCHED_TUNABLESCALING_END-1;
 #endif /* CONFIG_SMP */
+#endif /* CONFIG_SCHED_DEBUG */
+
 #ifdef CONFIG_UCLAMP_TASK
 static int min_sched_uclamp_util = 0;
 static int max_sched_uclamp_util = 1024;
 #endif
-#endif /* CONFIG_SCHED_DEBUG */
 
 #ifdef CONFIG_COMPACTION
 static int min_extfrag_threshold;
@@ -349,11 +350,29 @@ static int max_extfrag_threshold = 1000;
 static struct ctl_table kern_table[] = {
 #ifdef CONFIG_UCLAMP_TASK
 	{
+		.procname	= "sched_util_clamp_min",
+		.data		= &sysctl_sched_uclamp_util_min,
+		.maxlen		= sizeof(sysctl_sched_uclamp_util_min),
+		.mode		= 0644,
+		.proc_handler	= sched_uclamp_handler,
+		.extra1		= &min_sched_uclamp_util,
+		.extra2		= &max_sched_uclamp_util,
+	},
+	{
+		.procname	= "sched_util_clamp_max",
+		.data		= &sysctl_sched_uclamp_util_max,
+		.maxlen		= sizeof(sysctl_sched_uclamp_util_max),
+		.mode		= 0644,
+		.proc_handler	= sched_uclamp_handler,
+		.extra1		= &min_sched_uclamp_util,
+		.extra2		= &max_sched_uclamp_util,
+	},
+	{
 		.procname	= "sched_util_clamp_min_rt_default",
 		.data		= &sysctl_sched_uclamp_util_min_rt_default,
 		.maxlen		= sizeof(sysctl_sched_uclamp_util_min_rt_default),
 		.mode		= 0644,
-		.proc_handler	= sched_uclamp_rt_handler,
+		.proc_handler	= sched_uclamp_handler,
 		.extra1		= &min_sched_uclamp_util,
 		.extra2		= &max_sched_uclamp_util,
 	},
