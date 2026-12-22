@@ -241,7 +241,8 @@ static int cass_best_cpu(struct task_struct *p, int prev_cpu, bool sync, bool rt
 		if ((sync && cpu == this_cpu && rq->nr_running == 1) ||
 		    idle_cpu(cpu)) {
 			/* Prefer idle CPUs unless the task's boost needs more capacity. */
-			if (!has_idle && uc_min <= curr->cap_orig &&
+			if (!has_idle &&
+			    uc_min <= arch_scale_min_freq_capacity(cpu) &&
 			    !cass_prime_cpu(curr)) {
 				/* Discard any previous non-idle candidate */
 				best = curr;
