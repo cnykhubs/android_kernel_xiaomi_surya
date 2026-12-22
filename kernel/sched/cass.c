@@ -168,7 +168,7 @@ static int cass_best_cpu(struct task_struct *p, int prev_cpu, bool sync, bool rt
 	/* Keep a valid fallback even if the active mask changes mid-scan. */
 	struct cass_cpu_cand cands[2] = { }, *best = cands;
 	int this_cpu = raw_smp_processor_id();
-	unsigned long p_util, uc_min;
+	unsigned long p_util, uc_min, uc_max;
 	bool has_idle = false;
 	int cidx = 0, cpu, first_cpu;
 
@@ -177,13 +177,13 @@ static int cass_best_cpu(struct task_struct *p, int prev_cpu, bool sync, bool rt
 	 * don't have per-entity load tracking.
 	 */
 	uc_min = uclamp_eff_value(p, UCLAMP_MIN);
-	p_util = rt ? 0UL : clamp(task_util_est(p), (unsigned long)uc_min,
-				(unsigned long)uclamp_eff_value(p, UCLAMP_MAX));
+	uc_max = uclamp_eff_value(p, UCLAMP_MAX);
+	p_util = rt ? 0UL : clamp(task_util_est(p), uc_min, uc_max);
 
-	/* Preserve legacy SchedTune boost as an additional placement minimum. */
-	uc_min = max(uc_min,
-		     (unsigned long)max(schedtune_task_boost(p), 0) *
-		     SCHED_CAPACITY_SCALE / 100);
+	/* Preserve SchedTune boost without exceeding the effective uclamp max. */
+	uc_min = min(uc_max, max(uc_min,
+			 (unsigned long)max(schedtune_task_boost(p), 0) *
+			 SCHED_CAPACITY_SCALE / 100));
 
 	/*
 	 * Find the best CPU to wake @p on. Although idle_get_state() requires

@@ -7761,8 +7761,9 @@ static int cpu_uclamp_show(struct seq_file *sf, void *v)
 {
 	struct task_group *tg = css_tg(seq_css(sf));
 	unsigned int id = seq_cft(sf)->private;
-	unsigned int percent = id == UCLAMP_MIN ? tg->uclamp_min_pct :
-		tg->uclamp_max_pct;
+	unsigned int percent = id == UCLAMP_MIN ?
+		READ_ONCE(tg->uclamp_min_pct) :
+		READ_ONCE(tg->uclamp_max_pct);
 
 	if (id == UCLAMP_MAX && percent == 10000) {
 		seq_puts(sf, "max\n");
