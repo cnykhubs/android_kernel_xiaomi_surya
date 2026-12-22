@@ -7,9 +7,11 @@
 #include <linux/crypto.h>
 #include <linux/init.h>
 #include <linux/interrupt.h>
+#include <linux/kernel.h>
 #include <linux/mm.h>
 #include <linux/module.h>
 #include <linux/net.h>
+#include <linux/sizes.h>
 #include <linux/vmalloc.h>
 #include <linux/zstd.h>
 #include <crypto/internal/scompress.h>
@@ -29,12 +31,34 @@ static zstd_parameters zstd_params(unsigned long long src_size)
 	return zstd_get_params(ZSTD_DEF_LEVEL, src_size);
 }
 
+static size_t zstd_comp_workspace_bound(void)
+{
+	static const unsigned long long src_sizes[] = {
+		0, SZ_16K, SZ_128K, SZ_256K,
+	};
+	size_t wksp_size = 0;
+	int i;
+
+	/*
+	 * zstd_params() selects different compression parameters by input
+	 * size. The workspace API requires the maximum bound for every set
+	 * of parameters that may be used by this context.
+	 */
+	for (i = 0; i < ARRAY_SIZE(src_sizes); i++) {
+		const zstd_parameters params = zstd_params(src_sizes[i]);
+		const zstd_compression_parameters cparams = params.cParams;
+
+		wksp_size = max(wksp_size,
+				zstd_cctx_workspace_bound(&cparams));
+	}
+
+	return wksp_size;
+}
+
 static int zstd_comp_init(struct zstd_ctx *ctx)
 {
 	int ret = 0;
-	/* Keep the workspace large enough for the largest supported input. */
-	const zstd_parameters params = zstd_params(0);
-	const size_t wksp_size = zstd_cctx_workspace_bound(&params.cParams);
+	const size_t wksp_size = zstd_comp_workspace_bound();
 
 	ctx->cwksp = vzalloc(wksp_size);
 	if (!ctx->cwksp) {
