@@ -7874,6 +7874,24 @@ static struct cftype cpu_files[] = {
 	{ }	/* Terminate */
 };
 
+#ifdef CONFIG_UCLAMP_TASK_GROUP
+static struct cftype cpu_dfl_files[] = {
+	{
+		.name = "uclamp.min",
+		.private = UCLAMP_MIN,
+		.seq_show = cpu_uclamp_show,
+		.write = cpu_uclamp_write,
+	},
+	{
+		.name = "uclamp.max",
+		.private = UCLAMP_MAX,
+		.seq_show = cpu_uclamp_show,
+		.write = cpu_uclamp_write,
+	},
+	{ }
+};
+#endif
+
 struct cgroup_subsys cpu_cgrp_subsys = {
 	.css_alloc	= cpu_cgroup_css_alloc,
 	.css_online	= cpu_cgroup_css_online,
@@ -7883,6 +7901,9 @@ struct cgroup_subsys cpu_cgrp_subsys = {
 	.can_attach	= cpu_cgroup_can_attach,
 	.attach		= cpu_cgroup_attach,
 	.legacy_cftypes	= cpu_files,
+#ifdef CONFIG_UCLAMP_TASK_GROUP
+	.dfl_cftypes	= cpu_dfl_files,
+#endif
 	.early_init	= true,
 };
 
