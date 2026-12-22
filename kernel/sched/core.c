@@ -4386,6 +4386,25 @@ recheck:
 		return -EINVAL;
 	}
 
+#ifdef CONFIG_UCLAMP_TASK
+	/* Validate against the current pair while holding its rq lock. */
+	if (attr->sched_flags & SCHED_FLAG_UTIL_CLAMP) {
+		unsigned int util_min = READ_ONCE(p->uclamp_min);
+		unsigned int util_max = READ_ONCE(p->uclamp_max);
+
+		if (attr->sched_flags & SCHED_FLAG_UTIL_CLAMP_MIN)
+			util_min = attr->sched_util_min == (u32)-1 ? 0 :
+				attr->sched_util_min;
+		if (attr->sched_flags & SCHED_FLAG_UTIL_CLAMP_MAX)
+			util_max = attr->sched_util_max == (u32)-1 ?
+				SCHED_CAPACITY_SCALE : attr->sched_util_max;
+		if (util_min > util_max) {
+			task_rq_unlock(rq, p, &rf);
+			return -EINVAL;
+		}
+	}
+#endif
+
 	/*
 	 * If not changing anything there's no need to proceed further,
 	 * but store a possible modification of reset_on_fork.
