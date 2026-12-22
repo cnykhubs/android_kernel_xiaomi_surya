@@ -136,4 +136,33 @@ config GENERIC_IRQ_DEBUGFS
 
 	  If you don't know what to do here, say N.
 
+config IRQ_SBALANCE
+	bool "SBalance IRQ balancer"
+	depends on SMP && SPARSE_IRQ
+	default n
+	help
+	  Periodically balance movable IRQs between CPUs according to their
+	  interrupt load and capacity.
+
+if IRQ_SBALANCE
+
+config IRQ_SBALANCE_POLL_MSEC
+	int "Polling interval in milliseconds"
+	range 100 60000
+	default 10000
+
+config IRQ_SBALANCE_THRESH
+	int "Balance threshold in scaled interrupts"
+	range 1 1000000
+	default 1024
+
+config SBALANCE_EXCLUDE_CPUS
+	string "CPUs excluded as IRQ balance targets"
+	default "3,6,7"
+	help
+	  Comma-separated CPU list. Excluded CPUs may still have IRQs moved
+	  away from them; they are not selected as migration targets.
+
+endif
+
 endmenu
