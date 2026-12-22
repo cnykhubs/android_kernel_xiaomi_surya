@@ -1094,6 +1094,23 @@ config SCHED_CASS
 	  This implementation uses the PELT utilization model and is unavailable
 	  with WALT enabled. If unsure, say N.
 
+config UCLAMP_TASK
+	bool "Per-task utilization clamping"
+	depends on SMP
+	default y
+	help
+	  Allow sched_setattr() to attach minimum and maximum utilization hints to
+	  tasks. CASS uses these bounds when selecting a wakeup CPU. This option
+	  does not provide the cgroup uclamp interface.
+
+config UCLAMP_TASK_GROUP
+	bool "Utilization clamping for CPU cgroups"
+	depends on UCLAMP_TASK && CGROUP_SCHED
+	default y
+	help
+	  Expose cpu.uclamp.min and cpu.uclamp.max for CPU task groups and
+	  constrain per-task utilization bounds by the group hierarchy.
+
 config SCHED_TUNE
 	bool "Boosting for CFS tasks (EXPERIMENTAL)"
 	depends on SMP

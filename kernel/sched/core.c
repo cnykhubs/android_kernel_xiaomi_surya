@@ -2510,6 +2510,10 @@ int sched_fork(unsigned long clone_flags, struct task_struct *p)
 
 		p->prio = p->normal_prio = __normal_prio(p);
 		set_load_weight(p);
+#ifdef CONFIG_UCLAMP_TASK
+		p->uclamp_min = 0;
+		p->uclamp_max = SCHED_CAPACITY_SCALE;
+#endif
 
 		/*
 		 * We don't need the reset flag anymore after the fork. It has
@@ -4165,6 +4169,17 @@ static void __setscheduler_params(struct task_struct *p,
 
 	p->policy = policy;
 
+#ifdef CONFIG_UCLAMP_TASK
+	if (attr->sched_flags & SCHED_FLAG_UTIL_CLAMP_MIN)
+		WRITE_ONCE(p->uclamp_min,
+			   attr->sched_util_min == (u32)-1 ? 0 :
+			   attr->sched_util_min);
+	if (attr->sched_flags & SCHED_FLAG_UTIL_CLAMP_MAX)
+		WRITE_ONCE(p->uclamp_max,
+			   attr->sched_util_max == (u32)-1 ?
+			   SCHED_CAPACITY_SCALE : attr->sched_util_max);
+#endif
+
 	if (dl_policy(policy))
 		__setparam_dl(p, attr);
 	else if (fair_policy(policy))
@@ -4247,8 +4262,37 @@ recheck:
 	}
 
 	if (attr->sched_flags &
-		~(SCHED_FLAG_RESET_ON_FORK | SCHED_FLAG_RECLAIM))
+		~(SCHED_FLAG_RESET_ON_FORK | SCHED_FLAG_RECLAIM |
+		  SCHED_FLAG_UTIL_CLAMP))
 		return -EINVAL;
+
+#ifdef CONFIG_UCLAMP_TASK
+	if ((attr->sched_flags & SCHED_FLAG_UTIL_CLAMP) &&
+	    attr->size < SCHED_ATTR_SIZE_VER1)
+		return -EINVAL;
+
+	if (attr->sched_flags & SCHED_FLAG_UTIL_CLAMP) {
+		unsigned int util_min = READ_ONCE(p->uclamp_min);
+		unsigned int util_max = READ_ONCE(p->uclamp_max);
+
+		if (attr->sched_flags & SCHED_FLAG_UTIL_CLAMP_MIN) {
+			if (attr->sched_util_min != (u32)-1 &&
+			    attr->sched_util_min > SCHED_CAPACITY_SCALE)
+				return -EINVAL;
+			util_min = attr->sched_util_min == (u32)-1 ? 0 :
+				attr->sched_util_min;
+		}
+		if (attr->sched_flags & SCHED_FLAG_UTIL_CLAMP_MAX) {
+			if (attr->sched_util_max != (u32)-1 &&
+			    attr->sched_util_max > SCHED_CAPACITY_SCALE)
+				return -EINVAL;
+			util_max = attr->sched_util_max == (u32)-1 ?
+				SCHED_CAPACITY_SCALE : attr->sched_util_max;
+		}
+		if (util_min > util_max)
+			return -EINVAL;
+	}
+#endif
 
 	/*
 	 * Valid priorities for SCHED_FIFO and SCHED_RR are
@@ -4266,6 +4310,11 @@ recheck:
 	 * Allow unprivileged RT tasks to decrease priority:
 	 */
 	if (user && !capable(CAP_SYS_NICE)) {
+#ifdef CONFIG_UCLAMP_TASK
+		/* Keep per-task utilization policy under privileged control. */
+		if (attr->sched_flags & SCHED_FLAG_UTIL_CLAMP)
+			return -EPERM;
+#endif
 		if (fair_policy(policy)) {
 			if (attr->sched_nice < task_nice(p) &&
 			    !can_nice(p, attr->sched_nice))
@@ -4348,6 +4397,16 @@ recheck:
 			goto change;
 		if (dl_policy(policy) && dl_param_changed(p, attr))
 			goto change;
+#ifdef CONFIG_UCLAMP_TASK
+		if ((attr->sched_flags & SCHED_FLAG_UTIL_CLAMP_MIN) &&
+		    (attr->sched_util_min == (u32)-1 ? 0 :
+		     attr->sched_util_min) != READ_ONCE(p->uclamp_min))
+			goto change;
+		if ((attr->sched_flags & SCHED_FLAG_UTIL_CLAMP_MAX) &&
+		    (attr->sched_util_max == (u32)-1 ? SCHED_CAPACITY_SCALE :
+		     attr->sched_util_max) != READ_ONCE(p->uclamp_max))
+			goto change;
+#endif
 
 		p->sched_reset_on_fork = reset_on_fork;
 		task_rq_unlock(rq, p, &rf);
@@ -4619,7 +4678,8 @@ static int sched_copy_attr(struct sched_attr __user *uattr, struct sched_attr *a
 	if (!size)
 		size = SCHED_ATTR_SIZE_VER0;
 
-	if (size < SCHED_ATTR_SIZE_VER0)
+	if (size < SCHED_ATTR_SIZE_VER0 ||
+	    (size > SCHED_ATTR_SIZE_VER0 && size < SCHED_ATTR_SIZE_VER1))
 		goto err_size;
 
 	/*
@@ -4799,33 +4859,14 @@ static int sched_read_attr(struct sched_attr __user *uattr,
 			   struct sched_attr *attr,
 			   unsigned int usize)
 {
-	int ret;
+	unsigned int size = min_t(unsigned int, usize, sizeof(*attr));
 
 	if (!access_ok(VERIFY_WRITE, uattr, usize))
 		return -EFAULT;
 
-	/*
-	 * If we're handed a smaller struct than we know of,
-	 * ensure all the unknown bits are 0 - i.e. old
-	 * user-space does not get uncomplete information.
-	 */
-	if (usize < sizeof(*attr)) {
-		unsigned char *addr;
-		unsigned char *end;
-
-		addr = (void *)attr + usize;
-		end  = (void *)attr + sizeof(*attr);
-
-		for (; addr < end; addr++) {
-			if (*addr)
-				return -EFBIG;
-		}
-
-		attr->size = usize;
-	}
-
-	ret = copy_to_user(uattr, attr, attr->size);
-	if (ret)
+	/* Preserve the sched_attr ABI for old and newer userspace. */
+	attr->size = size;
+	if (copy_to_user(uattr, attr, size))
 		return -EFAULT;
 
 	return 0;
@@ -4848,7 +4889,8 @@ SYSCALL_DEFINE4(sched_getattr, pid_t, pid, struct sched_attr __user *, uattr,
 	int retval;
 
 	if (!uattr || pid < 0 || size > PAGE_SIZE ||
-	    size < SCHED_ATTR_SIZE_VER0 || flags)
+	    size < SCHED_ATTR_SIZE_VER0 ||
+	    (size > SCHED_ATTR_SIZE_VER0 && size < SCHED_ATTR_SIZE_VER1) || flags)
 		return -EINVAL;
 
 	rcu_read_lock();
@@ -4862,6 +4904,10 @@ SYSCALL_DEFINE4(sched_getattr, pid_t, pid, struct sched_attr __user *, uattr,
 		goto out_unlock;
 
 	attr.sched_policy = p->policy;
+#ifdef CONFIG_UCLAMP_TASK
+	attr.sched_util_min = READ_ONCE(p->uclamp_min);
+	attr.sched_util_max = READ_ONCE(p->uclamp_max);
+#endif
 	if (p->sched_reset_on_fork)
 		attr.sched_flags |= SCHED_FLAG_RESET_ON_FORK;
 	if (task_has_dl_policy(p))
@@ -6562,6 +6608,13 @@ void __init sched_init(void)
 			global_rt_period(), global_rt_runtime());
 #endif /* CONFIG_RT_GROUP_SCHED */
 
+#ifdef CONFIG_UCLAMP_TASK_GROUP
+	root_task_group.uclamp_min = 0;
+	root_task_group.uclamp_max = SCHED_CAPACITY_SCALE;
+	root_task_group.uclamp_min_pct = 0;
+	root_task_group.uclamp_max_pct = 10000;
+#endif
+
 #ifdef CONFIG_CGROUP_SCHED
 	task_group_cache = KMEM_CACHE(task_group, 0);
 
@@ -6621,6 +6674,10 @@ void __init sched_init(void)
 		rq->sd = NULL;
 		rq->rd = NULL;
 		rq->cpu_capacity = rq->cpu_capacity_orig = SCHED_CAPACITY_SCALE;
+#ifdef CONFIG_UCLAMP_TASK
+		rq->uclamp.value[UCLAMP_MIN] = 0;
+		rq->uclamp.value[UCLAMP_MAX] = SCHED_CAPACITY_SCALE;
+#endif
 		rq->balance_callback = NULL;
 		rq->active_balance = 0;
 		rq->next_balance = jiffies;
@@ -6871,6 +6928,12 @@ struct task_group *sched_create_group(struct task_group *parent)
 	tg = kmem_cache_alloc(task_group_cache, GFP_KERNEL | __GFP_ZERO);
 	if (!tg)
 		return ERR_PTR(-ENOMEM);
+#ifdef CONFIG_UCLAMP_TASK_GROUP
+	tg->uclamp_min = parent->uclamp_min;
+	tg->uclamp_max = parent->uclamp_max;
+	tg->uclamp_min_pct = parent->uclamp_min_pct;
+	tg->uclamp_max_pct = parent->uclamp_max_pct;
+#endif
 
 	if (!alloc_fair_sched_group(tg, parent))
 		goto err;
@@ -7535,7 +7598,177 @@ static u64 cpu_rt_period_read_uint(struct cgroup_subsys_state *css,
 }
 #endif /* CONFIG_RT_GROUP_SCHED */
 
+#ifdef CONFIG_UCLAMP_TASK_GROUP
+static DEFINE_MUTEX(uclamp_mutex);
+
+static int uclamp_parse_percent(char *buf, unsigned int *percent)
+{
+	char *dot;
+	unsigned int whole, frac = 0, digits = 0;
+
+	buf = strim(buf);
+	if (!strcmp(buf, "max")) {
+		*percent = 10000;
+		return 0;
+	}
+
+	dot = strchr(buf, '.');
+	if (dot) {
+		char *p;
+
+		if (strchr(dot + 1, '.'))
+			return -EINVAL;
+		*dot++ = '\0';
+		for (p = dot; *p; p++)
+			if (*p < '0' || *p > '9' || ++digits > 2)
+				return -EINVAL;
+		if (digits && kstrtouint(dot, 10, &frac))
+			return -EINVAL;
+		if (digits == 1)
+			frac *= 10;
+	}
+	if (!*buf || kstrtouint(buf, 10, &whole) || whole > 100 ||
+	    (whole == 100 && frac))
+		return -ERANGE;
+
+	*percent = whole * 100 + frac;
+	return 0;
+}
+
+static void uclamp_requeue_group_tasks(struct task_group *tg)
+{
+	struct css_task_iter it;
+	struct task_struct *p;
+
+	css_task_iter_start(&tg->css, 0, &it);
+	while ((p = css_task_iter_next(&it))) {
+		struct rq_flags rf;
+		struct rq *rq = task_rq_lock(p, &rf);
+		bool running = task_current(rq, p);
+
+		if (task_on_rq_queued(p)) {
+			update_rq_clock(rq);
+			if (running)
+				put_prev_task(rq, p);
+			dequeue_task(rq, p, DEQUEUE_SAVE | DEQUEUE_MOVE |
+				     DEQUEUE_NOCLOCK);
+			enqueue_task(rq, p, ENQUEUE_RESTORE | ENQUEUE_NOCLOCK);
+			if (running)
+				set_curr_task(rq, p);
+			cpufreq_update_util(rq, 0);
+		}
+		task_rq_unlock(rq, p, &rf);
+	}
+	css_task_iter_end(&it);
+}
+
+static int uclamp_walk_requeue(struct task_group *tg, void *data)
+{
+	uclamp_requeue_group_tasks(tg);
+	return 0;
+}
+
+struct uclamp_update {
+	struct task_group *target;
+	unsigned int id;
+	unsigned int value;
+};
+
+static int uclamp_validate_subtree(struct task_group *tg, void *data)
+{
+	struct uclamp_update *update = data;
+	unsigned int min_value = 0;
+	unsigned int max_value = SCHED_CAPACITY_SCALE;
+	struct task_group *ancestor;
+
+	for (ancestor = tg; ancestor; ancestor = ancestor->parent) {
+		unsigned int min = READ_ONCE(ancestor->uclamp_min);
+		unsigned int max = READ_ONCE(ancestor->uclamp_max);
+
+		if (ancestor == update->target) {
+			if (update->id == UCLAMP_MIN)
+				min = update->value;
+			else
+				max = update->value;
+		}
+		min_value = max(min_value, min);
+		max_value = min(max_value, max);
+	}
+
+	return min_value > max_value ? -EINVAL : 0;
+}
+
+static ssize_t cpu_uclamp_write(struct kernfs_open_file *of, char *buf,
+				size_t nbytes, loff_t off)
+{
+	struct task_group *tg = css_tg(of_css(of));
+	unsigned int id = of_cft(of)->private;
+	unsigned int percent, util;
+	int ret;
+
+	ret = uclamp_parse_percent(buf, &percent);
+	if (ret)
+		return ret;
+	util = DIV_ROUND_CLOSEST(percent * SCHED_CAPACITY_SCALE, 10000);
+
+	mutex_lock(&uclamp_mutex);
+	rcu_read_lock();
+	{
+		struct uclamp_update update = {
+			.target = tg,
+			.id = id,
+			.value = util,
+		};
+
+		ret = walk_tg_tree_from(tg, uclamp_validate_subtree,
+					tg_nop, &update);
+	}
+	if (!ret) {
+		if (id == UCLAMP_MIN) {
+			WRITE_ONCE(tg->uclamp_min, util);
+			WRITE_ONCE(tg->uclamp_min_pct, percent);
+		} else {
+			WRITE_ONCE(tg->uclamp_max, util);
+			WRITE_ONCE(tg->uclamp_max_pct, percent);
+		}
+		walk_tg_tree_from(tg, uclamp_walk_requeue, tg_nop, NULL);
+	}
+	rcu_read_unlock();
+	mutex_unlock(&uclamp_mutex);
+	return ret ? ret : nbytes;
+}
+
+static int cpu_uclamp_show(struct seq_file *sf, void *v)
+{
+	struct task_group *tg = css_tg(seq_css(sf));
+	unsigned int id = seq_cft(sf)->private;
+	unsigned int percent = id == UCLAMP_MIN ? tg->uclamp_min_pct :
+		tg->uclamp_max_pct;
+
+	if (id == UCLAMP_MAX && percent == 10000) {
+		seq_puts(sf, "max\n");
+		return 0;
+	}
+	seq_printf(sf, "%u.%02u\n", percent / 100, percent % 100);
+	return 0;
+}
+#endif
+
 static struct cftype cpu_files[] = {
+#ifdef CONFIG_UCLAMP_TASK_GROUP
+	{
+		.name = "uclamp.min",
+		.private = UCLAMP_MIN,
+		.seq_show = cpu_uclamp_show,
+		.write = cpu_uclamp_write,
+	},
+	{
+		.name = "uclamp.max",
+		.private = UCLAMP_MAX,
+		.seq_show = cpu_uclamp_show,
+		.write = cpu_uclamp_write,
+	},
+#endif
 #ifdef CONFIG_FAIR_GROUP_SCHED
 	{
 		.name = "shares",

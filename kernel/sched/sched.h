@@ -370,6 +370,13 @@ struct cfs_bandwidth {
 struct task_group {
 	struct cgroup_subsys_state css;
 
+#ifdef CONFIG_UCLAMP_TASK_GROUP
+	unsigned int uclamp_min;
+	unsigned int uclamp_max;
+	unsigned int uclamp_min_pct;
+	unsigned int uclamp_max_pct;
+#endif
+
 #ifdef CONFIG_FAIR_GROUP_SCHED
 	/* schedulable entities of this group on each cpu */
 	struct sched_entity **se;
@@ -770,6 +777,18 @@ extern void rto_push_irq_work_func(struct irq_work *work);
 #endif
 #endif /* CONFIG_SMP */
 
+#define UCLAMP_MIN 0
+#define UCLAMP_MAX 1
+#define UCLAMP_CNT 2
+#define UCLAMP_BUCKETS 33
+#define UCLAMP_BUCKET_STEP (SCHED_CAPACITY_SCALE / (UCLAMP_BUCKETS - 1))
+
+struct uclamp_rq {
+	unsigned long value[UCLAMP_CNT];
+	unsigned int bucket[UCLAMP_CNT][UCLAMP_BUCKETS];
+	unsigned int tasks;
+};
+
 /*
  * This is the main, per-CPU runqueue data structure.
  *
@@ -841,6 +860,10 @@ struct rq {
 
 	unsigned long cpu_capacity;
 	unsigned long cpu_capacity_orig;
+
+#ifdef CONFIG_UCLAMP_TASK
+	struct uclamp_rq uclamp;
+#endif
 
 	struct callback_head *balance_callback;
 
@@ -1989,6 +2012,89 @@ static inline unsigned long capacity_orig_of(int cpu)
 	return cpu_rq(cpu)->cpu_capacity_orig;
 }
 
+static inline unsigned int uclamp_eff_value(struct task_struct *p, int id)
+{
+#ifdef CONFIG_UCLAMP_TASK
+	unsigned int value = id == UCLAMP_MIN ? READ_ONCE(p->uclamp_min) :
+		READ_ONCE(p->uclamp_max);
+#ifdef CONFIG_UCLAMP_TASK_GROUP
+	struct task_group *tg = p->sched_task_group;
+	unsigned int min_value = 0;
+	unsigned int max_value = SCHED_CAPACITY_SCALE;
+
+	for (; tg; tg = tg->parent) {
+		min_value = max(min_value, READ_ONCE(tg->uclamp_min));
+		max_value = min(max_value, READ_ONCE(tg->uclamp_max));
+	}
+	value = clamp(value, min_value, max_value);
+#endif
+	return value;
+#else
+	return id == UCLAMP_MIN ? 0 : SCHED_CAPACITY_SCALE;
+#endif
+}
+
+static inline unsigned int uclamp_bucket_id(unsigned int value, int id)
+{
+	if (id == UCLAMP_MIN)
+		return min_t(unsigned int, UCLAMP_BUCKETS - 1,
+			     DIV_ROUND_UP(value, UCLAMP_BUCKET_STEP));
+	return value / UCLAMP_BUCKET_STEP;
+}
+
+static inline unsigned long uclamp_bucket_value(unsigned int bucket)
+{
+	return min_t(unsigned long, SCHED_CAPACITY_SCALE,
+		     bucket * UCLAMP_BUCKET_STEP);
+}
+
+static inline void uclamp_rq_update(struct rq *rq, struct task_struct *p,
+				    bool enqueue)
+{
+#ifdef CONFIG_UCLAMP_TASK
+	struct uclamp_rq *uc_rq = &rq->uclamp;
+	unsigned int id;
+
+	if (enqueue)
+		uc_rq->tasks++;
+	else if (uc_rq->tasks)
+		uc_rq->tasks--;
+
+	for (id = 0; id < UCLAMP_CNT; id++) {
+		unsigned int bucket = uclamp_bucket_id(uclamp_eff_value(p, id), id);
+		unsigned int value;
+
+		if (enqueue)
+			uc_rq->bucket[id][bucket]++;
+		else if (uc_rq->bucket[id][bucket])
+			uc_rq->bucket[id][bucket]--;
+
+		for (value = UCLAMP_BUCKETS; value > 0;) {
+			value--;
+			if (uc_rq->bucket[id][value])
+				break;
+		}
+
+		if (id == UCLAMP_MAX &&
+		    !uc_rq->bucket[id][value])
+			uc_rq->value[id] = SCHED_CAPACITY_SCALE;
+		else
+			uc_rq->value[id] = uclamp_bucket_value(value);
+	}
+#endif
+}
+
+static inline unsigned long uclamp_rq_util(struct rq *rq,
+					   unsigned long util)
+{
+#ifdef CONFIG_UCLAMP_TASK
+	if (rq->uclamp.tasks)
+		return clamp(util, rq->uclamp.value[UCLAMP_MIN],
+			     rq->uclamp.value[UCLAMP_MAX]);
+#endif
+	return util;
+}
+
 extern unsigned int sysctl_sched_use_walt_cpu_util;
 extern unsigned int walt_disabled;
 
@@ -2134,6 +2240,7 @@ cpu_util_freq_walt(int cpu, struct sched_walt_cpu_load *walt_load)
 		walt_load->ws = walt_load_reported_window;
 	}
 
+	util = uclamp_rq_util(rq, util);
 	return (util >= capacity) ? capacity : util;
 }
 
@@ -2160,7 +2267,8 @@ static inline unsigned long cpu_util(int cpu)
 static inline unsigned long
 cpu_util_freq(int cpu, struct sched_walt_cpu_load *walt_load)
 {
-	return min(cpu_util(cpu), capacity_orig_of(cpu));
+	return min(uclamp_rq_util(cpu_rq(cpu), cpu_util(cpu)),
+		   capacity_orig_of(cpu));
 }
 
 

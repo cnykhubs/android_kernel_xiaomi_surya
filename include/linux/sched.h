@@ -803,6 +803,12 @@ struct task_struct {
 #endif
 	struct sched_dl_entity		dl;
 
+#ifdef CONFIG_UCLAMP_TASK
+	/* Requested utilization bounds, in scheduler capacity units. */
+	unsigned int			uclamp_min;
+	unsigned int			uclamp_max;
+#endif
+
 #ifdef CONFIG_PREEMPT_NOTIFIERS
 	/* List of struct preempt_notifier: */
 	struct hlist_head		preempt_notifiers;
