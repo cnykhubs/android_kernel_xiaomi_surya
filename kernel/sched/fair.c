@@ -12742,6 +12742,18 @@ static unsigned int get_rr_interval_fair(struct rq *rq, struct task_struct *task
 	return rr_interval;
 }
 
+#ifdef CONFIG_SCHED_CASS
+#include "cass.c"
+
+/* Keep the original selector referenced when CASS replaces its callback. */
+static inline void * __used select_task_rq_fair_dummy(void)
+{
+	return (void *)select_task_rq_fair;
+}
+
+#define select_task_rq_fair cass_select_task_rq_fair
+#endif
+
 /*
  * All the scheduling class methods:
  */

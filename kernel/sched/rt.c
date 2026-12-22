@@ -1490,7 +1490,7 @@ task_may_not_preempt(struct task_struct *task, int cpu)
 			& (HARDIRQ_MASK | SOFTIRQ_MASK))));
 }
 
-static int
+static int __maybe_unused
 select_task_rq_rt(struct task_struct *p, int cpu, int sd_flag, int flags,
 		  int sibling_count_hint)
 {
@@ -2612,6 +2612,17 @@ static unsigned int get_rr_interval_rt(struct rq *rq, struct task_struct *task)
 	else
 		return 0;
 }
+
+#ifdef CONFIG_SCHED_CASS
+#include "cass_rt.h"
+
+static inline void * __used select_task_rq_rt_dummy(void)
+{
+	return (void *)select_task_rq_rt;
+}
+
+#define select_task_rq_rt cass_select_task_rq_rt
+#endif
 
 const struct sched_class rt_sched_class = {
 	.next			= &fair_sched_class,

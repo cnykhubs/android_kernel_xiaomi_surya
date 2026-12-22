@@ -1083,6 +1083,17 @@ config SCHED_AUTOGROUP
 	  desktop applications.  Task group autogeneration is currently based
 	  upon task session.
 
+config SCHED_CASS
+	bool "Capacity Aware Superset Scheduler"
+	depends on SMP && !SCHED_WALT
+	help
+	  Use capacity-aware CPU selection for CFS and RT wakeups. CASS compares
+	  estimated runqueue utilization across CPUs of different capacities,
+	  with idle, synchronous-wakeup, capacity, and cache-affinity preferences.
+
+	  This implementation uses the PELT utilization model and is unavailable
+	  with WALT enabled. If unsure, say N.
+
 config SCHED_TUNE
 	bool "Boosting for CFS tasks (EXPERIMENTAL)"
 	depends on SMP
