@@ -2090,27 +2090,39 @@ static inline void uclamp_rq_update(struct rq *rq, struct task_struct *p,
 			    value > uc_rq->bucket_value[id][bucket])
 				uc_rq->bucket_value[id][bucket] = value;
 			uc_rq->bucket[id][bucket]++;
-		} else if (uc_rq->bucket[id][bucket]) {
-			uc_rq->bucket[id][bucket]--;
-			if (!uc_rq->bucket[id][bucket])
-				uc_rq->bucket_value[id][bucket] = 0;
+
+			/* First runnable task exits idle clamp retention. */
+			if (uc_rq->tasks == 1 || value > uc_rq->value[id])
+				uc_rq->value[id] = value;
+			continue;
 		}
 
-		/* Both clamps use max aggregation across runnable tasks. */
+		if (!uc_rq->bucket[id][bucket])
+			continue;
+		uc_rq->bucket[id][bucket]--;
+		if (uc_rq->bucket[id][bucket])
+			continue;
+
+		value = uc_rq->bucket_value[id][bucket];
+		uc_rq->bucket_value[id][bucket] = 0;
+		if (!uc_rq->tasks) {
+			if (id == UCLAMP_MIN)
+				uc_rq->value[id] = 0;
+			/* Keep the last max clamp while blocked util decays. */
+			continue;
+		}
+		if (value < uc_rq->value[id])
+			continue;
+
+		/* Recompute only when the bucket holding the aggregate empties. */
 		for (value = UCLAMP_BUCKETS; value > 0;) {
 			value--;
 			if (uc_rq->bucket[id][value])
 				break;
 		}
-
-		if (!uc_rq->bucket[id][value]) {
-			if (id == UCLAMP_MIN)
-				uc_rq->value[id] = 0;
-			else if (!uc_rq->idle)
-				uc_rq->value[id] = SCHED_CAPACITY_SCALE;
-		} else
-			uc_rq->value[id] =
-				uc_rq->bucket_value[id][value];
+		uc_rq->value[id] = uc_rq->bucket[id][value] ?
+			uc_rq->bucket_value[id][value] :
+			(id == UCLAMP_MIN ? 0 : SCHED_CAPACITY_SCALE);
 	}
 #endif
 }
