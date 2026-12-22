@@ -1103,6 +1103,15 @@ config UCLAMP_TASK
 	  tasks. CASS uses these bounds when selecting a wakeup CPU. This option
 	  does not provide the cgroup uclamp interface.
 
+config UCLAMP_BUCKETS_COUNT
+	int "Number of utilization clamp buckets"
+	depends on UCLAMP_TASK
+	range 5 64
+	default 20
+	help
+	  Number of buckets used to aggregate runnable task utilization clamps.
+	  More buckets improve precision at the cost of per-runqueue memory.
+
 config UCLAMP_TASK_GROUP
 	bool "Utilization clamping for CPU cgroups"
 	depends on UCLAMP_TASK && CGROUP_SCHED

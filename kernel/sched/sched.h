@@ -780,8 +780,13 @@ extern void rto_push_irq_work_func(struct irq_work *work);
 #define UCLAMP_MIN 0
 #define UCLAMP_MAX 1
 #define UCLAMP_CNT 2
-#define UCLAMP_BUCKETS 33
-#define UCLAMP_BUCKET_STEP (SCHED_CAPACITY_SCALE / (UCLAMP_BUCKETS - 1))
+#ifdef CONFIG_UCLAMP_TASK
+#define UCLAMP_BUCKETS CONFIG_UCLAMP_BUCKETS_COUNT
+#else
+#define UCLAMP_BUCKETS 20
+#endif
+#define UCLAMP_BUCKET_STEP DIV_ROUND_CLOSEST(SCHED_CAPACITY_SCALE, \
+						 UCLAMP_BUCKETS)
 
 struct uclamp_rq {
 	unsigned long value[UCLAMP_CNT];
