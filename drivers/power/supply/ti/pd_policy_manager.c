@@ -48,6 +48,7 @@
 
 #define PM_WORK_RUN_INTERVAL		100
 #define PM_IDLE_WAIT_MS		1000
+#define PM_THERMAL_WAIT_MS		3000
 #define FC2_BUSY_RETRIES		3
 #define FC2_TUNE_RETRIES		30
 #define FC2_SETTLE_SAMPLES		2
@@ -903,11 +904,14 @@ static unsigned int usbpd_pm_sm(struct usbpd_pm *pdpm)
 			 */
 			ret = usbpd_pm_request_idle(pdpm);
 			effective_fcc_val = usbpd_get_effective_fcc_val(pdpm);
-			pr_info_ratelimited("FC2 wait: level=%d temp_block=%d FCC=%d mA voter=%s pps_rc=%d\n",
+			pr_debug_ratelimited("FC2 thermal hold: level=%d temp_block=%d FCC=%d mA voter=%s pps_rc=%d\n",
 				thermal_level, pdpm->is_temp_out_fc2_range,
 				effective_fcc_val, get_effective_client(pdpm->fcc_votable), ret);
-			if (ret != -EBUSY)
+			if (ret == -EBUSY)
 				return PM_IDLE_WAIT_MS;
+
+			/* Thermal policy owns the hold; poll less often. */
+			return PM_THERMAL_WAIT_MS;
 		} else {
 			pr_info("batt_volt-%d is ok, start flash charging\n",
 					pdpm->cp.vbat_volt);
