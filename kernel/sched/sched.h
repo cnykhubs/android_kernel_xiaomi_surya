@@ -2069,8 +2069,20 @@ static inline void uclamp_rq_update(struct rq *rq, struct task_struct *p,
 		uc_rq->tasks--;
 
 	for (id = 0; id < UCLAMP_CNT; id++) {
-		unsigned int bucket = uclamp_bucket_id(uclamp_eff_value(p, id), id);
 		unsigned int value;
+		unsigned int bucket;
+
+		if (enqueue) {
+			value = uclamp_eff_value(p, id);
+			if (id == UCLAMP_MIN)
+				p->uclamp_rq_min = value;
+			else
+				p->uclamp_rq_max = value;
+		} else {
+			value = id == UCLAMP_MIN ? p->uclamp_rq_min :
+				p->uclamp_rq_max;
+		}
+		bucket = uclamp_bucket_id(value, id);
 
 		if (enqueue)
 			uc_rq->bucket[id][bucket]++;

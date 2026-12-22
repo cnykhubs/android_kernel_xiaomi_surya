@@ -5300,9 +5300,6 @@ enqueue_task_fair(struct rq *rq, struct task_struct *p, int flags)
 #ifdef CONFIG_SCHED_WALT
 	p->misfit = !task_fits_max(p, rq->cpu);
 #endif
-	/* Track the runnable tasks' utilization clamps for schedutil. */
-	uclamp_rq_update(rq, p, true);
-
 	/*
 	 * The code below (indirectly) updates schedutil which looks at
 	 * the cfs_rq utilization to select a frequency.
@@ -5398,8 +5395,6 @@ static void dequeue_task_fair(struct rq *rq, struct task_struct *p, int flags)
 	struct cfs_rq *cfs_rq;
 	struct sched_entity *se = &p->se;
 	int task_sleep = flags & DEQUEUE_SLEEP;
-
-	uclamp_rq_update(rq, p, false);
 
 	/*
 	 * The code below (indirectly) updates schedutil which looks at

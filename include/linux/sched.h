@@ -807,6 +807,9 @@ struct task_struct {
 	/* Requested utilization bounds, in scheduler capacity units. */
 	unsigned int			uclamp_min;
 	unsigned int			uclamp_max;
+	/* Effective values cached while the task is on a runqueue. */
+	unsigned int			uclamp_rq_min;
+	unsigned int			uclamp_rq_max;
 #endif
 
 #ifdef CONFIG_PREEMPT_NOTIFIERS

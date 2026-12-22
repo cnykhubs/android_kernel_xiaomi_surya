@@ -1407,7 +1407,6 @@ enqueue_task_rt(struct rq *rq, struct task_struct *p, int flags)
 {
 	struct sched_rt_entity *rt_se = &p->rt;
 
-	uclamp_rq_update(rq, p, true);
 	schedtune_enqueue_task(p, cpu_of(rq));
 
 	if (flags & ENQUEUE_WAKEUP)
@@ -1424,7 +1423,6 @@ static void dequeue_task_rt(struct rq *rq, struct task_struct *p, int flags)
 {
 	struct sched_rt_entity *rt_se = &p->rt;
 
-	uclamp_rq_update(rq, p, false);
 	schedtune_dequeue_task(p, cpu_of(rq));
 
 	update_curr_rt(rq);
