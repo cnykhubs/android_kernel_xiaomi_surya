@@ -173,13 +173,17 @@ static int cass_best_cpu(struct task_struct *p, int prev_cpu, bool sync, bool rt
 	int cidx = 0, cpu, first_cpu;
 
 	/*
-	 * Get task utilization and its legacy SchedTune placement boost.
-	 * RT tasks don't have per-entity load tracking.
+	 * Get task utilization and its effective utilization bounds. RT tasks
+	 * don't have per-entity load tracking.
 	 */
-	p_util = rt ? 0 : task_util_est(p);
-	/* Map the legacy SchedTune boost to a minimum placement capacity. */
-	uc_min = max(schedtune_task_boost(p), 0) *
-		 SCHED_CAPACITY_SCALE / 100;
+	uc_min = uclamp_eff_value(p, UCLAMP_MIN);
+	p_util = rt ? 0UL : clamp(task_util_est(p), (unsigned long)uc_min,
+				(unsigned long)uclamp_eff_value(p, UCLAMP_MAX));
+
+	/* Preserve legacy SchedTune boost as an additional placement minimum. */
+	uc_min = max(uc_min,
+		     (unsigned long)max(schedtune_task_boost(p), 0) *
+		     SCHED_CAPACITY_SCALE / 100);
 
 	/*
 	 * Find the best CPU to wake @p on. Although idle_get_state() requires
