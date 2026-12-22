@@ -788,6 +788,7 @@ struct uclamp_rq {
 	unsigned int bucket[UCLAMP_CNT][UCLAMP_BUCKETS];
 	unsigned int bucket_value[UCLAMP_CNT][UCLAMP_BUCKETS];
 	unsigned int tasks;
+	bool idle;
 };
 
 /*
@@ -2058,10 +2059,15 @@ static inline void uclamp_rq_update(struct rq *rq, struct task_struct *p,
 
 	lockdep_assert_held(&rq->lock);
 
-	if (enqueue)
+	if (enqueue) {
+		if (!uc_rq->tasks)
+			uc_rq->idle = false;
 		uc_rq->tasks++;
-	else if (uc_rq->tasks)
+	} else if (uc_rq->tasks) {
 		uc_rq->tasks--;
+		if (!uc_rq->tasks)
+			uc_rq->idle = true;
+	}
 
 	for (id = 0; id < UCLAMP_CNT; id++) {
 		unsigned int value;
@@ -2097,10 +2103,12 @@ static inline void uclamp_rq_update(struct rq *rq, struct task_struct *p,
 				break;
 		}
 
-		if (!uc_rq->bucket[id][value])
-			uc_rq->value[id] = id == UCLAMP_MIN ? 0 :
-				SCHED_CAPACITY_SCALE;
-		else
+		if (!uc_rq->bucket[id][value]) {
+			if (id == UCLAMP_MIN)
+				uc_rq->value[id] = 0;
+			else if (!uc_rq->idle)
+				uc_rq->value[id] = SCHED_CAPACITY_SCALE;
+		} else
 			uc_rq->value[id] =
 				uc_rq->bucket_value[id][value];
 	}
@@ -2111,7 +2119,7 @@ static inline unsigned long uclamp_rq_util(struct rq *rq,
 					   unsigned long util)
 {
 #ifdef CONFIG_UCLAMP_TASK
-	if (rq->uclamp.tasks)
+	if (rq->uclamp.tasks || rq->uclamp.idle)
 		return clamp(util, rq->uclamp.value[UCLAMP_MIN],
 			     rq->uclamp.value[UCLAMP_MAX]);
 #endif
