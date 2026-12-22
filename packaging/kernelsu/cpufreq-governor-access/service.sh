@@ -3,24 +3,34 @@
 MODDIR=${0%/*}
 LOG=$MODDIR/service.log
 
-{
-    echo "=== Surya CPUFreq governor permissions: $(date) ==="
+log_once() {
+    state_file=$1
+    message=$2
+    previous=$(cat "$state_file" 2>/dev/null)
+    if [ "$previous" != "$message" ]; then
+        echo "$(date): $message" >> "$LOG"
+        echo "$message" > "$state_file"
+    fi
+}
+
+while true; do
     for policy in /sys/devices/system/cpu/cpufreq/policy*; do
         [ -d "$policy" ] || continue
         node="$policy/scaling_governor"
         [ -e "$node" ] || continue
 
-        echo "--- $node"
-        if chmod 0644 "$node"; then
+        state_file="$MODDIR/.${policy##*/}.state"
+        mode=$(stat -c %a "$node" 2>/dev/null)
+        if [ "$mode" != 644 ]; then
+            chmod 0644 "$node" 2>/dev/null
             mode=$(stat -c %a "$node" 2>/dev/null)
-            if [ "$mode" = 644 ]; then
-                echo "Governor node is now root-writable (mode $mode)."
-            else
-                echo "chmod returned success but mode is ${mode:-unknown}; verify manually."
-                ls -l "$node"
-            fi
+        fi
+
+        if [ "$mode" = 644 ]; then
+            log_once "$state_file" "$node is root-writable (mode 644)."
         else
-            echo "chmod failed; governor sysfs remains read-only"
+            log_once "$state_file" "$node remains read-only (mode ${mode:-unknown}); chmod may be denied."
         fi
     done
-} > "$LOG" 2>&1
+    sleep 15
+done
