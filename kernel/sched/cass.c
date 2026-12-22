@@ -225,6 +225,14 @@ static int cass_best_cpu(struct task_struct *p, int prev_cpu, bool sync, bool rt
 		curr->cap_max = max_t(unsigned long, curr->cap_max, 1);
 
 		/*
+		 * If no candidate can satisfy uclamp.min, retain the one with
+		 * the greatest thermally available capacity. This is the fallback
+		 * needed when every allowed CPU is throttled below the request.
+		 */
+		if (curr->cap_max < uc_min && curr->cap_max < best->cap_max)
+			continue;
+
+		/*
 		 * Check if this CPU is idle or only has SCHED_IDLE tasks. For
 		 * sync wakes, treat the current CPU as idle if @current is the
 		 * only running task.
