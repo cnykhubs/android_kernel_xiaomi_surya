@@ -24,15 +24,16 @@ struct zstd_ctx {
 	void *dwksp;
 };
 
-static zstd_parameters zstd_params(void)
+static zstd_parameters zstd_params(unsigned long long src_size)
 {
-	return zstd_get_params(ZSTD_DEF_LEVEL, 0);
+	return zstd_get_params(ZSTD_DEF_LEVEL, src_size);
 }
 
 static int zstd_comp_init(struct zstd_ctx *ctx)
 {
 	int ret = 0;
-	const zstd_parameters params = zstd_params();
+	/* Keep the workspace large enough for the largest supported input. */
+	const zstd_parameters params = zstd_params(0);
 	const size_t wksp_size = zstd_cctx_workspace_bound(&params.cParams);
 
 	ctx->cwksp = vzalloc(wksp_size);
@@ -153,7 +154,7 @@ static int __zstd_compress(const u8 *src, unsigned int slen,
 {
 	size_t out_len;
 	struct zstd_ctx *zctx = ctx;
-	const zstd_parameters params = zstd_params();
+	const zstd_parameters params = zstd_params(slen);
 
 	out_len = zstd_compress_cctx(zctx->cctx, dst, *dlen, src, slen, &params);
 	if (zstd_is_error(out_len))
