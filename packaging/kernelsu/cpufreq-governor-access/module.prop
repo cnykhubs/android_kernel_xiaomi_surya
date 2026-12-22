@@ -1,0 +1,6 @@
+id=surya_cpufreq_governor_access
+name=Surya CPUFreq Governor Access
+version=1.0
+versionCode=1
+author=Surya Kernel
+description=Allow root tools to change CPUFreq governor through sysfs

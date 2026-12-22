@@ -184,19 +184,24 @@ jobs:
           cp artifacts/Image.gz out/AnyKernel3/
           cp artifacts/sdmmagpie.dtb out/AnyKernel3/dtb
           cp artifacts/dtbo.img out/AnyKernel3/dtbo.img
+          cp -R packaging/kernelsu/cpufreq-governor-access out/AnyKernel3/
           (
             cd out/AnyKernel3
             sh -n anykernel.sh
+            sh -n cpufreq-governor-access/service.sh
             test -s META-INF/com/google/android/update-binary
             test -s tools/magiskboot
             test -s dtb
             test -s dtbo.img
-            zip -q -r "$GITHUB_WORKSPACE/$package" META-INF tools LICENSE anykernel.sh Image.gz dtb dtbo.img
+            test -s cpufreq-governor-access/module.prop
+            zip -q -r "$GITHUB_WORKSPACE/$package" META-INF tools LICENSE anykernel.sh Image.gz dtb dtbo.img cpufreq-governor-access
           )
           unzip -tq "$package"
           unzip -p "$package" Image.gz | cmp - artifacts/Image.gz
           unzip -p "$package" dtb | cmp - artifacts/sdmmagpie.dtb
           unzip -p "$package" dtbo.img | cmp - artifacts/dtbo.img
+          unzip -p "$package" cpufreq-governor-access/module.prop | grep -q '^id=surya_cpufreq_governor_access$'
+          unzip -p "$package" cpufreq-governor-access/service.sh | sh -n
           sha256sum "$package" >> "$GITHUB_STEP_SUMMARY"
           echo "FLASH_ZIP=$package" >> "$GITHUB_ENV"
 

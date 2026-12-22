@@ -88,6 +88,39 @@ patch_vendor_zram_algorithm() {
     return 0
 }
 
+# Install a reversible KernelSU service module that restores root write access
+# to CPUFreq governor sysfs nodes after ueventd applies its read-only defaults.
+install_cpufreq_governor_module() {
+    local module_dir payload
+
+    payload=$AKHOME/cpufreq-governor-access
+    module_dir=/data/adb/modules/surya_cpufreq_governor_access
+
+    [ -d /data/adb/modules ] || {
+        ui_print "! KernelSU module directory unavailable; skipping governor access module."
+        return 1
+    }
+    [ -s "$payload/module.prop" ] && [ -s "$payload/service.sh" ] || {
+        ui_print "! KernelSU governor module payload missing; skipping module install."
+        return 1
+    }
+    mkdir -p "$module_dir" || {
+        ui_print "! Cannot create KernelSU module directory; skipping module install."
+        return 1
+    }
+    cp "$payload/module.prop" "$payload/service.sh" "$module_dir/" || {
+        ui_print "! Cannot copy KernelSU module files; skipping module install."
+        return 1
+    }
+    chmod 0755 "$module_dir/service.sh" || {
+        ui_print "! Cannot mark KernelSU service executable; skipping module install."
+        return 1
+    }
+    [ -e "$module_dir/skip_mount" ] || : > "$module_dir/skip_mount"
+    ui_print "- KernelSU CPUFreq governor-access module installed."
+    return 0
+}
+
 # Surya uses its device DTB in the v2 boot image and a separate DTBO partition.
 # Preserve the ramdisk, then flash the matching Surya DTBO table image.
 split_boot
@@ -96,3 +129,4 @@ split_boot
 patch_vendor_zram_algorithm || ui_print "! Kernel flash continues; ZRAM will likely remain on LZ4."
 flash_boot
 flash_generic dtbo
+install_cpufreq_governor_module || ui_print "! Install the governor-access module manually via KernelSU if desired."
