@@ -786,6 +786,7 @@ extern void rto_push_irq_work_func(struct irq_work *work);
 struct uclamp_rq {
 	unsigned long value[UCLAMP_CNT];
 	unsigned int bucket[UCLAMP_CNT][UCLAMP_BUCKETS];
+	unsigned int bucket_value[UCLAMP_CNT][UCLAMP_BUCKETS];
 	unsigned int tasks;
 };
 
@@ -2042,18 +2043,10 @@ static inline unsigned int uclamp_eff_value(struct task_struct *p, int id)
 #endif
 }
 
-static inline unsigned int uclamp_bucket_id(unsigned int value, int id)
+static inline unsigned int uclamp_bucket_id(unsigned int value)
 {
-	if (id == UCLAMP_MIN)
-		return min_t(unsigned int, UCLAMP_BUCKETS - 1,
-			     DIV_ROUND_UP(value, UCLAMP_BUCKET_STEP));
-	return value / UCLAMP_BUCKET_STEP;
-}
-
-static inline unsigned long uclamp_bucket_value(unsigned int bucket)
-{
-	return min_t(unsigned long, SCHED_CAPACITY_SCALE,
-		     bucket * UCLAMP_BUCKET_STEP);
+	return min_t(unsigned int, value / UCLAMP_BUCKET_STEP,
+		     UCLAMP_BUCKETS - 1);
 }
 
 static inline void uclamp_rq_update(struct rq *rq, struct task_struct *p,
@@ -2062,6 +2055,8 @@ static inline void uclamp_rq_update(struct rq *rq, struct task_struct *p,
 #ifdef CONFIG_UCLAMP_TASK
 	struct uclamp_rq *uc_rq = &rq->uclamp;
 	unsigned int id;
+
+	lockdep_assert_held(&rq->lock);
 
 	if (enqueue)
 		uc_rq->tasks++;
@@ -2082,24 +2077,32 @@ static inline void uclamp_rq_update(struct rq *rq, struct task_struct *p,
 			value = id == UCLAMP_MIN ? p->uclamp_rq_min :
 				p->uclamp_rq_max;
 		}
-		bucket = uclamp_bucket_id(value, id);
+		bucket = uclamp_bucket_id(value);
 
-		if (enqueue)
+		if (enqueue) {
+			if (!uc_rq->bucket[id][bucket] ||
+			    value > uc_rq->bucket_value[id][bucket])
+				uc_rq->bucket_value[id][bucket] = value;
 			uc_rq->bucket[id][bucket]++;
-		else if (uc_rq->bucket[id][bucket])
+		} else if (uc_rq->bucket[id][bucket]) {
 			uc_rq->bucket[id][bucket]--;
+			if (!uc_rq->bucket[id][bucket])
+				uc_rq->bucket_value[id][bucket] = 0;
+		}
 
+		/* Both clamps use max aggregation across runnable tasks. */
 		for (value = UCLAMP_BUCKETS; value > 0;) {
 			value--;
 			if (uc_rq->bucket[id][value])
 				break;
 		}
 
-		if (id == UCLAMP_MAX &&
-		    !uc_rq->bucket[id][value])
-			uc_rq->value[id] = SCHED_CAPACITY_SCALE;
+		if (!uc_rq->bucket[id][value])
+			uc_rq->value[id] = id == UCLAMP_MIN ? 0 :
+				SCHED_CAPACITY_SCALE;
 		else
-			uc_rq->value[id] = uclamp_bucket_value(value);
+			uc_rq->value[id] =
+				uc_rq->bucket_value[id][value];
 	}
 #endif
 }
