@@ -776,8 +776,9 @@ static inline void enqueue_task(struct rq *rq, struct task_struct *p, int flags)
 		psi_enqueue(p, flags & ENQUEUE_WAKEUP);
 	}
 
-	/* Account clamps consistently for CFS, RT, and deadline tasks. */
-	uclamp_rq_update(rq, p, true);
+	/* Account clamps for schedulable classes; stop tasks are not clamped. */
+	if (p->sched_class != &stop_sched_class)
+		uclamp_rq_update(rq, p, true);
 	p->sched_class->enqueue_task(rq, p, flags);
 	walt_update_last_enqueue(p);
 	trace_sched_enq_deq_task(p, 1, cpumask_bits(&p->cpus_allowed)[0]);
@@ -793,7 +794,8 @@ static inline void dequeue_task(struct rq *rq, struct task_struct *p, int flags)
 		psi_dequeue(p, flags & DEQUEUE_SLEEP);
 	}
 
-	uclamp_rq_update(rq, p, false);
+	if (p->sched_class != &stop_sched_class)
+		uclamp_rq_update(rq, p, false);
 	p->sched_class->dequeue_task(rq, p, flags);
 #ifdef CONFIG_SCHED_WALT
 	if (p == rq->ed_task)
