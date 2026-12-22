@@ -2027,6 +2027,10 @@ static inline unsigned int uclamp_eff_value(struct task_struct *p, int id)
 #ifdef CONFIG_UCLAMP_TASK
 	unsigned int value = id == UCLAMP_MIN ? READ_ONCE(p->uclamp_min) :
 		READ_ONCE(p->uclamp_max);
+
+	if (id == UCLAMP_MIN && task_has_rt_policy(p) &&
+	    !READ_ONCE(p->uclamp_min_user_defined))
+		value = READ_ONCE(sysctl_sched_uclamp_util_min_rt_default);
 #ifdef CONFIG_UCLAMP_TASK_GROUP
 	struct task_group *tg = p->sched_task_group;
 	unsigned int min_value = 0;

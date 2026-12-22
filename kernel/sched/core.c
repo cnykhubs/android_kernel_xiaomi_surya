@@ -91,6 +91,11 @@ __read_mostly int scheduler_running;
  */
 int sysctl_sched_rt_runtime = 950000;
 
+#ifdef CONFIG_UCLAMP_TASK
+int sysctl_sched_uclamp_util_min_rt_default = SCHED_CAPACITY_SCALE;
+static DEFINE_MUTEX(uclamp_mutex);
+#endif
+
 /* CPUs with isolated domains */
 cpumask_var_t cpu_isolated_map;
 
@@ -2518,6 +2523,7 @@ int sched_fork(unsigned long clone_flags, struct task_struct *p)
 #ifdef CONFIG_UCLAMP_TASK
 		p->uclamp_min = 0;
 		p->uclamp_max = SCHED_CAPACITY_SCALE;
+		p->uclamp_min_user_defined = false;
 #endif
 
 		/*
@@ -4175,10 +4181,13 @@ static void __setscheduler_params(struct task_struct *p,
 	p->policy = policy;
 
 #ifdef CONFIG_UCLAMP_TASK
-	if (attr->sched_flags & SCHED_FLAG_UTIL_CLAMP_MIN)
-		WRITE_ONCE(p->uclamp_min,
-			   attr->sched_util_min == (u32)-1 ? 0 :
-			   attr->sched_util_min);
+	if (attr->sched_flags & SCHED_FLAG_UTIL_CLAMP_MIN) {
+		bool user_defined = attr->sched_util_min != (u32)-1;
+
+		WRITE_ONCE(p->uclamp_min, user_defined ?
+			   attr->sched_util_min : 0);
+		WRITE_ONCE(p->uclamp_min_user_defined, user_defined);
+	}
 	if (attr->sched_flags & SCHED_FLAG_UTIL_CLAMP_MAX)
 		WRITE_ONCE(p->uclamp_max,
 			   attr->sched_util_max == (u32)-1 ?
@@ -4930,6 +4939,10 @@ SYSCALL_DEFINE4(sched_getattr, pid_t, pid, struct sched_attr __user *, uattr,
 	attr.sched_policy = p->policy;
 #ifdef CONFIG_UCLAMP_TASK
 	attr.sched_util_min = READ_ONCE(p->uclamp_min);
+	if (task_has_rt_policy(p) &&
+	    !READ_ONCE(p->uclamp_min_user_defined))
+		attr.sched_util_min =
+			READ_ONCE(sysctl_sched_uclamp_util_min_rt_default);
 	attr.sched_util_max = READ_ONCE(p->uclamp_max);
 #endif
 	if (p->sched_reset_on_fork)
@@ -7622,9 +7635,53 @@ static u64 cpu_rt_period_read_uint(struct cgroup_subsys_state *css,
 }
 #endif /* CONFIG_RT_GROUP_SCHED */
 
-#ifdef CONFIG_UCLAMP_TASK_GROUP
-static DEFINE_MUTEX(uclamp_mutex);
+#ifdef CONFIG_UCLAMP_TASK
+static void uclamp_requeue_task(struct task_struct *p, bool rt_only)
+{
+	struct rq_flags rf;
+	struct rq *rq = task_rq_lock(p, &rf);
+	bool running = task_current(rq, p);
 
+	if (task_on_rq_queued(p) &&
+	    (!rt_only || (task_has_rt_policy(p) &&
+			 !READ_ONCE(p->uclamp_min_user_defined)))) {
+		update_rq_clock(rq);
+		if (running)
+			put_prev_task(rq, p);
+		dequeue_task(rq, p, DEQUEUE_SAVE | DEQUEUE_MOVE |
+			     DEQUEUE_NOCLOCK);
+		enqueue_task(rq, p, ENQUEUE_RESTORE | ENQUEUE_NOCLOCK);
+		if (running)
+			set_curr_task(rq, p);
+		cpufreq_update_util(rq, 0);
+	}
+	task_rq_unlock(rq, p, &rf);
+}
+
+#ifdef CONFIG_SYSCTL
+int sched_uclamp_rt_handler(struct ctl_table *table, int write,
+			     void __user *buffer, size_t *lenp,
+			     loff_t *ppos)
+{
+	struct task_struct *g, *p;
+	int old_value, ret;
+
+	mutex_lock(&uclamp_mutex);
+	old_value = READ_ONCE(sysctl_sched_uclamp_util_min_rt_default);
+	ret = proc_dointvec_minmax(table, write, buffer, lenp, ppos);
+	if (!ret && write && old_value !=
+	    READ_ONCE(sysctl_sched_uclamp_util_min_rt_default)) {
+		rcu_read_lock();
+		for_each_process_thread(g, p)
+			uclamp_requeue_task(p, true);
+		rcu_read_unlock();
+	}
+	mutex_unlock(&uclamp_mutex);
+	return ret;
+}
+#endif /* CONFIG_SYSCTL */
+
+#ifdef CONFIG_UCLAMP_TASK_GROUP
 static int uclamp_parse_percent(char *buf, unsigned int *percent)
 {
 	char *dot;
@@ -7665,24 +7722,8 @@ static void uclamp_requeue_group_tasks(struct task_group *tg)
 	struct task_struct *p;
 
 	css_task_iter_start(&tg->css, 0, &it);
-	while ((p = css_task_iter_next(&it))) {
-		struct rq_flags rf;
-		struct rq *rq = task_rq_lock(p, &rf);
-		bool running = task_current(rq, p);
-
-		if (task_on_rq_queued(p)) {
-			update_rq_clock(rq);
-			if (running)
-				put_prev_task(rq, p);
-			dequeue_task(rq, p, DEQUEUE_SAVE | DEQUEUE_MOVE |
-				     DEQUEUE_NOCLOCK);
-			enqueue_task(rq, p, ENQUEUE_RESTORE | ENQUEUE_NOCLOCK);
-			if (running)
-				set_curr_task(rq, p);
-			cpufreq_update_util(rq, 0);
-		}
-		task_rq_unlock(rq, p, &rf);
-	}
+	while ((p = css_task_iter_next(&it)))
+		uclamp_requeue_task(p, false);
 	css_task_iter_end(&it);
 }
 
@@ -7777,7 +7818,8 @@ static int cpu_uclamp_show(struct seq_file *sf, void *v)
 	seq_printf(sf, "%u.%02u\n", percent / 100, percent % 100);
 	return 0;
 }
-#endif
+#endif /* CONFIG_UCLAMP_TASK_GROUP */
+#endif /* CONFIG_UCLAMP_TASK */
 
 static struct cftype cpu_files[] = {
 #ifdef CONFIG_UCLAMP_TASK_GROUP

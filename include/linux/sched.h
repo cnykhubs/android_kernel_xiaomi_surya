@@ -810,6 +810,7 @@ struct task_struct {
 	/* Effective values cached while the task is on a runqueue. */
 	unsigned int			uclamp_rq_min;
 	unsigned int			uclamp_rq_max;
+	bool				uclamp_min_user_defined;
 #endif
 
 #ifdef CONFIG_PREEMPT_NOTIFIERS
