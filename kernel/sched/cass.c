@@ -178,7 +178,8 @@ static int cass_best_cpu(struct task_struct *p, int prev_cpu, bool sync, bool rt
 	 */
 	uc_min = uclamp_eff_value(p, UCLAMP_MIN);
 	uc_max = uclamp_eff_value(p, UCLAMP_MAX);
-	p_util = rt ? 0UL : clamp(task_util_est(p), uc_min, uc_max);
+	/* Keep estimated demand separate from the uclamp performance floor. */
+	p_util = rt ? 0UL : task_util_est(p);
 
 	/* Preserve SchedTune boost without exceeding the effective uclamp max. */
 	uc_min = min(uc_max, max(uc_min,
