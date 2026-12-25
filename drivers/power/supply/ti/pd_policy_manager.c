@@ -681,9 +681,9 @@ static int usbpd_pm_fc2_charge_algo(struct usbpd_pm *pdpm, int *target_mv)
 		 * for target curr_ibus_limit for bq adc accurancy is below standard and power suuply system current
 		 */
 		//curr_ibus_limit += pm_config.bus_curr_compensate;
-		/* curr_ibus_limit should compare with apdo_max_curr here*/
-		curr_ibus_limit = min(curr_ibus_limit, pdpm->apdo_max_curr);
 		curr_ibus_limit += 200;
+		curr_ibus_limit = min(curr_ibus_limit, pm_config.bus_curr_lp_lmt);
+		curr_ibus_limit = min(curr_ibus_limit, pdpm->apdo_max_curr);
 		pr_debug("curr_ibus_limit:%d\n", curr_ibus_limit);
 	}
 
